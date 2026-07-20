@@ -1,0 +1,58 @@
+# Created by https://www.toptal.com/developers/gitignore/api/c++
+# Edit at https://www.toptal.com/developers/gitignore?templates=c++
+
+### C++ ###
+# Prerequisites
+*.d
+
+# Compiled Object files
+*.slo
+*.lo
+*.o
+*.obj
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Compiled Dynamic libraries
+*.so
+*.so.*
+*.dylib
+*.dll
+
+# 서드파티 벤더 SDK 사본(OrbbecSDK, SICK, live555) - 라이선스상 재배포 금지, 사용자가 직접 채움
+libs/*
+
+# Fortran module files
+*.mod
+*.smod
+
+# Compiled Static libraries
+*.lai
+*.la
+*.a
+*.lib
+
+# Executables
+*.exe
+*.out
+*.app
+
+build/
+build-check/
+# Qt Creator, CLion, CMake 환경 파일 무시
+CMakeLists.txt.user*
+*.user
+
+# 에디터 백업/자동저장 잔재
+*.back
+*.autosave
+
+# 실제 로봇 캘리브레이션 값 포함 - config.json.example만 커밋
+config.json
+
+# End of https://www.toptal.com/developers/gitignore/api/c++
+
+# Claude Code 툴 전용 로컬 설정
+.claude/

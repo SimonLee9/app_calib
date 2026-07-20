@@ -1,0 +1,32 @@
+https://github.com/orbbec/OrbbecSDK/blob/main/include/libobsensor/h/ObTypes.h
+
+depth_profile(0), w:320, h:200, fps:30, format:24
+depth_profile(1), w:320, h:200, fps:15, format:24
+depth_profile(2), w:320, h:200, fps:10, format:24
+depth_profile(3), w:320, h:200, fps:5, format:24
+depth_profile(4), w:640, h:400, fps:30, format:24
+depth_profile(5), w:640, h:400, fps:15, format:24
+depth_profile(6), w:640, h:400, fps:10, format:24
+depth_profile(7), w:640, h:400, fps:5, format:24
+depth_profile(8), w:1280, h:800, fps:10, format:24
+depth_profile(9), w:1280, h:800, fps:5, format:24
+depth_profile(10), w:320, h:200, fps:30, format:21
+depth_profile(11), w:320, h:200, fps:15, format:21
+depth_profile(12), w:320, h:200, fps:10, format:21
+depth_profile(13), w:320, h:200, fps:5, format:21
+depth_profile(14), w:640, h:400, fps:30, format:21
+depth_profile(15), w:640, h:400, fps:15, format:21
+depth_profile(16), w:640, h:400, fps:10, format:21
+depth_profile(17), w:640, h:400, fps:5, format:21
+depth_profile(18), w:1280, h:800, fps:10, format:21
+depth_profile(19), w:1280, h:800, fps:5, format:21
+depth_profile(20), w:320, h:200, fps:30, format:8
+depth_profile(21), w:320, h:200, fps:15, format:8
+depth_profile(22), w:320, h:200, fps:10, format:8
+depth_profile(23), w:320, h:200, fps:5, format:8
+depth_profile(24), w:640, h:400, fps:30, format:8
+depth_profile(25), w:640, h:400, fps:15, format:8
+depth_profile(26), w:640, h:400, fps:10, format:8
+depth_profile(27), w:640, h:400, fps:5, format:8
+depth_profile(28), w:1280, h:800, fps:10, format:8
+depth_profile(29), w:1280, h:800, fps:5, format:8

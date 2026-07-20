@@ -1,0 +1,99 @@
+{
+	"sensor": {
+		"LIDAR_SENSOR_NUM": "2",
+                "CAM_SENSOR_NUM": "2",
+		"SICK_LIDAR_NUM": "2",
+                "ORBBEC_CAM_NUM": "2",
+		"OAK_D_CAM_NUM": "0"
+	},
+	"robot": {
+		"ROBOT_SIZE_MIN_X": "-0.4",
+		"ROBOT_SIZE_MAX_X": "0.4",
+		"ROBOT_SIZE_MIN_Y": "-0.3",
+		"ROBOT_SIZE_MAX_Y": "0.3",
+		"ROBOT_SIZE_MIN_Z": "0.0",
+		"ROBOT_SIZE_MAX_Z": "0.22",
+	        "TF_ROBOT_TO_LIDAR_0": "0.3, -0.2, 0.0, 180.0, 0.0, 45.0",
+	        "TF_ROBOT_TO_LIDAR_1": "-0.3, 0.2, 0.0, 180.0, 0.0, -135.0",
+	        "TF_ROBOT_TO_CAM_0": "0.4, 0.0, 0.0, -90.0, 0.0, -90.0",
+	        "TF_ROBOT_TO_CAM_1": "0, 0, 0, 0, 0, 0"
+	},
+	"lidar": {
+		"sick_lidar": {
+			"SICK_LIDAR_HOST_IP": "192.168.1.2",
+			"LIDAR_IP_ADDRESS_0": "192.168.1.10",
+		        "LIDAR_IP_ADDRESS_1": "192.168.1.11",
+			"POINT_CLOUD_COLOR_0": "255, 0, 0",
+			"POINT_CLOUD_COLOR_1": "0, 255, 0",
+			"LIDAR_MIN_RANGE": "0.5",
+			"LIDAR_MAX_RANGE": "24.0",
+			"LIDAR_MIN_ANGLE": "-47.5",
+			"LIDAR_MAX_ANGLE": "227.5",
+			"LIDAR_ANGLE_OFFSET": "10.0",
+			"LIDAR_RECENT_TIME_LIMIT": "0.01"
+		},
+		"lvx_lidar": {
+			"comment": "not developed"
+		},
+		"calib": {
+			"TF_OFFSET_ROBOT_TO_LIDAR_0": "0,0,0,0,0,0",
+			"TF_OFFSET_ROBOT_TO_LIDAR_1": "0,0,0,0,0,0",
+			"CALIB_TF_ROBOT_TO_LIDAR_0": "0.3,-0.2,0,180,0,45",
+			"CALIB_TF_ROBOT_TO_LIDAR_1": "-0.3,0.2,0,180,0,-135",
+			"TF_OFFSET_ROBOT_TO_LDIAR_ALL": "0,0,0,0,0,0",
+			"CALIB_CORNER_WALL_X_M": "0.0",
+			"CALIB_CORNER_WALL_Y_M": "0.0",
+			"comment": "corner calib 기준: 지그 정치 시 로봇 원점에서 전방벽 x위치/측면벽 y위치(부호 포함, m). 0.0=미설정"
+		}
+	},
+	"cam": {
+		"orbbec_cam": {
+                        "CAM_SERIAL_NUMBER_0": "",
+                        "CAM_SERIAL_NUMBER_1": "",
+			"ORBBEC_INTRINSIC_0": "320,240,300,300,0,0,0,0,0,0,0,0",
+                        "ORBBEC_INTRINSIC_1": "320,240,300,300,0,0,0,0,0,0,0,0",
+			"comment" : "cx cy fx fy k1 k2 k3 k4 k5 k6 p1 p2",
+			"ORBBEC_MAX_HEIGHT": "1.0",
+			"ORBBEC_MIN_HEIGHT": "0.1",
+			"ORBBEC_DEPTH_PROFILE_INDEX": "5",
+			"ORBBEC_COLOR_PROFILE_INDEX": "43",
+                        "ORBBEC_VOXEL_SIZE": "0.01",
+			"comment":"not apply, skip voxelization"
+		},
+		"oak_d_cam": {
+			"comment": "not developed",
+			"CAM_SERIAL_NUMBER_1": "456789asdqwe",
+			"OAK_D_INTRINSIC_1": "0,0,0,0,0,0,0,0,0",
+			"OAK_D_COLOR_RESOLUTION": "640",
+			"comment" : "400(640x400) / 480(640x480) / 720(1280x720) / 800() / 1080(1920x1080) / 1200()",
+			"OAK_D_DEPTH_RESOLUTION": "640",
+			"OAK_D_MAX_HEIGHT": "1.0",
+			"OAK_D_MIN_HEIGHT": "0.1",
+			"OAK_D_CAMERA_FPS": "30",
+			"OAK_D_PTS_MIN_RANGE": "0.1",
+			"OAK_D_PTS_MAX_RANGE": "3.0",
+			"OAK_D_PTS_W_STEP": "5",
+			"OAK_D_PTS_H_STEP": "5"
+		},
+		"calib": {
+			"TF_OFFSET_ROBOT_TO_CAM_0": "0,0,0,0,0,0",
+			"TF_OFFSET_ROBOT_TO_CAM_1": "0,0,0,0,0,0",
+			"CALIB_TF_ROBOT_TO_CAM_0": "0.4,0.0,0.0,-90,0,-90",
+			"CALIB_TF_ROBOT_TO_CAM_1": "0,0,0,0,0,0"
+		}
+	},"charuco": {
+		"CHARUCO_SQUARES_COLUMN": "6",
+		"CHARUCO_SQUARES_ROW": "4",
+		"CHARUCO_SQUARES_LENGTH": "0.045",
+		"CHARUCO_MARKER_LENGTH": "0.033",
+		"ARUCO_MARKER_DICTIONARY": "DICT_4X4_100",
+		"TF_ROBOT_TO_FRONT_BUMPER": "0.4, 0, 0, 0, 0, 0",
+		"TF_FRONT_BUMPER_TO_MARKER": "0.16, 0.135, 0.038, 90, 0, -90"
+	},"thresholds": {
+		"THRESHOLD_INTRINSIC_REPROJ_PX": "1.0",
+		"THRESHOLD_ICP_FITNESS_M": "0.05",
+		"THRESHOLD_REPEAT_YAW_DEG": "0.1",
+		"THRESHOLD_REPEAT_TRANS_MM": "5.0",
+		"comment": "REPEAT_*: 로봇 재배치 후 재캘리브 시 직전 측정과의 허용 차이(공장 합격 판정)"
+	}
+}
