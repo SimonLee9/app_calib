@@ -37,13 +37,6 @@
          <widget class="QComboBox" name="cb_sensor"/>
         </item>
         <item>
-         <widget class="QLabel" name="lb_tf">
-          <property name="text">
-           <string>TF</string>
-          </property>
-         </widget>
-        </item>
-        <item>
          <widget class="QDoubleSpinBox" name="spb_tx">
           <property name="decimals">
            <number>3</number>
