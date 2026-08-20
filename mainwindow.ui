@@ -14,20 +14,30 @@
    <string>MainWindow</string>
   </property>
   <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="verticalLayout_central">
+    <property name="spacing"><number>0</number></property>
+    <property name="margin"><number>0</number></property>
+    <item>
    <widget class="QWidget" name="verticalLayoutWidget">
     <property name="geometry">
      <rect>
       <x>0</x>
       <y>0</y>
       <width>1353</width>
-      <height>200</height>
+      <height>250</height>
      </rect>
+    </property>
+    <property name="maximumSize">
+     <size>
+      <width>16777215</width>
+      <height>250</height>
+     </size>
     </property>
     <layout class="QVBoxLayout" name="verticalLayout">
      <item>
       <widget class="QGroupBox" name="grp_tf">
        <property name="title">
-        <string>TF</string>
+        <string>TF (t:m, r:deg) — 키보드: 방향키 tx/ty · Shift+방향키 rx/ry · PgUp/Dn tz · [ ] rz · +/- 스텝</string>
        </property>
        <layout class="QHBoxLayout" name="horizontalLayout">
         <property name="sizeConstraint">
@@ -38,6 +48,9 @@
         </item>
         <item>
          <widget class="QDoubleSpinBox" name="spb_tx">
+          <property name="prefix">
+           <string>tx </string>
+          </property>
           <property name="decimals">
            <number>3</number>
           </property>
@@ -51,6 +64,9 @@
         </item>
         <item>
          <widget class="QDoubleSpinBox" name="spb_ty">
+          <property name="prefix">
+           <string>ty </string>
+          </property>
           <property name="decimals">
            <number>3</number>
           </property>
@@ -64,6 +80,9 @@
         </item>
         <item>
          <widget class="QDoubleSpinBox" name="spb_tz">
+          <property name="prefix">
+           <string>tz </string>
+          </property>
           <property name="decimals">
            <number>3</number>
           </property>
@@ -77,6 +96,9 @@
         </item>
         <item>
          <widget class="QDoubleSpinBox" name="spb_rx">
+          <property name="prefix">
+           <string>rx </string>
+          </property>
           <property name="decimals">
            <number>3</number>
           </property>
@@ -93,6 +115,9 @@
         </item>
         <item>
          <widget class="QDoubleSpinBox" name="spb_ry">
+          <property name="prefix">
+           <string>ry </string>
+          </property>
           <property name="decimals">
            <number>3</number>
           </property>
@@ -109,6 +134,9 @@
         </item>
         <item>
          <widget class="QDoubleSpinBox" name="spb_rz">
+          <property name="prefix">
+           <string>rz </string>
+          </property>
           <property name="decimals">
            <number>3</number>
           </property>
@@ -162,26 +190,101 @@
             </property>
            </widget>
           </item>
+          <item>
+           <widget class="QCheckBox" name="ckb_debug_info">
+            <property name="text">
+             <string>debug_info</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <layout class="QHBoxLayout" name="horizontalLayout_fontsize">
+            <item>
+             <widget class="QLabel" name="lb_font_size">
+              <property name="text">
+               <string>글자크기</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QSpinBox" name="spb_font_size">
+              <property name="minimum">
+               <number>8</number>
+              </property>
+              <property name="maximum">
+               <number>36</number>
+              </property>
+              <property name="value">
+               <number>12</number>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
          </layout>
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="grp_overlay">
+        <widget class="QGroupBox" name="grp_reflect">
          <property name="title">
-          <string>오버레이</string>
+          <string>반사테이프 캘리브</string>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_6">
+         <layout class="QVBoxLayout" name="verticalLayout_8">
           <item>
-           <widget class="QCheckBox" name="ckb_charuco">
+           <widget class="QCheckBox" name="ckb_reflect_panel">
             <property name="text">
-             <string>charuco</string>
+             <string>reflect_panel</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
             </property>
            </widget>
           </item>
           <item>
-           <widget class="QCheckBox" name="ckb_lidar_overlay">
+           <widget class="QCheckBox" name="ckb_scan_plane">
             <property name="text">
-             <string>lidar_overlay</string>
+             <string>scan_plane</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="ckb_reflect_link">
+            <property name="text">
+             <string>reflect_link</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="ckb_reflect_marker">
+            <property name="text">
+             <string>reflect_marker</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="ckb_beep">
+            <property name="text">
+             <string>beep_guide</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="bt_find_reflector">
+            <property name="text">
+             <string>find_reflector</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="bt_scan_save">
+            <property name="text">
+             <string>scan_save</string>
             </property>
            </widget>
           </item>
@@ -189,22 +292,29 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="grp_cam_capture">
+        <widget class="QGroupBox" name="grp_view">
          <property name="title">
-          <string>카메라 캡처</string>
+          <string>뷰 컨트롤</string>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_4">
+         <layout class="QVBoxLayout" name="verticalLayout_view">
           <item>
-           <widget class="QPushButton" name="bt_capture">
+           <widget class="QPushButton" name="bt_view_top">
             <property name="text">
-             <string>Capture</string>
+             <string>Top</string>
             </property>
            </widget>
           </item>
           <item>
-           <widget class="QPushButton" name="bt_intrinsic_calibration">
+           <widget class="QPushButton" name="bt_view_center">
             <property name="text">
-             <string>intrin_calib</string>
+             <string>Center</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="bt_view_reset">
+            <property name="text">
+             <string>Reset</string>
             </property>
            </widget>
           </item>
@@ -256,29 +366,6 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="grp_config">
-         <property name="title">
-          <string>Config</string>
-         </property>
-         <layout class="QVBoxLayout" name="verticalLayout_3">
-          <item>
-           <widget class="QPushButton" name="bt_reload_config">
-            <property name="text">
-             <string>Reload</string>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="bt_save">
-            <property name="text">
-             <string>save</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
         <widget class="QGroupBox" name="grp_map">
          <property name="title">
           <string>맵</string>
@@ -309,22 +396,75 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="grp_reflect">
+        <widget class="QGroupBox" name="grp_config">
          <property name="title">
-          <string>반사테이프 캘리브</string>
+          <string>설정</string>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_8">
+         <layout class="QVBoxLayout" name="verticalLayout_3">
           <item>
-           <widget class="QCheckBox" name="ckb_reflect_panel">
+           <widget class="QPushButton" name="bt_reload_config">
             <property name="text">
-             <string>reflect_panel</string>
+             <string>Reload</string>
             </property>
            </widget>
           </item>
           <item>
-           <widget class="QCheckBox" name="ckb_scan_plane">
+           <widget class="QPushButton" name="bt_save">
             <property name="text">
-             <string>scan_plane</string>
+             <string>save</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="bt_save_report">
+            <property name="text">
+             <string>save_report</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="grp_cam_capture">
+         <property name="title">
+          <string>카메라 캡처</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_4">
+          <item>
+           <widget class="QPushButton" name="bt_capture">
+            <property name="text">
+             <string>Capture</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="bt_intrinsic_calibration">
+            <property name="text">
+             <string>intrin_calib</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="grp_overlay">
+         <property name="title">
+          <string>오버레이</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_6">
+          <item>
+           <widget class="QCheckBox" name="ckb_charuco">
+            <property name="text">
+             <string>charuco</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="ckb_lidar_overlay">
+            <property name="text">
+             <string>lidar_overlay</string>
             </property>
            </widget>
           </item>
@@ -335,13 +475,15 @@
      </item>
     </layout>
    </widget>
+    </item>
+    <item>
    <widget class="QVTKOpenGLNativeWidget" name="qvtkWidget" native="true">
     <property name="geometry">
      <rect>
       <x>0</x>
-      <y>200</y>
+      <y>370</y>
       <width>1351</width>
-      <height>523</height>
+      <height>353</height>
      </rect>
     </property>
     <widget class="QLabel" name="lb_screen">
@@ -397,17 +539,54 @@
     <widget class="QLabel" name="lb_info">
      <property name="geometry">
       <rect>
-       <x>330</x>
-       <y>40</y>
-       <width>511</width>
-       <height>71</height>
+       <x>4</x>
+       <y>0</y>
+       <width>860</width>
+       <height>300</height>
       </rect>
+     </property>
+     <property name="styleSheet">
+      <string notr="true">color: white;</string>
      </property>
      <property name="text">
       <string>QString info</string>
      </property>
+     <property name="alignment">
+      <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lb_level_gauge">
+     <property name="geometry">
+      <rect>
+       <x>883</x>
+       <y>4</y>
+       <width>140</width>
+       <height>140</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string/>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lb_pattern_legend">
+     <property name="geometry">
+      <rect>
+       <x>1027</x>
+       <y>4</y>
+       <width>320</width>
+       <height>160</height>
+      </rect>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
+     </property>
+     <property name="text">
+      <string/>
+     </property>
     </widget>
    </widget>
+    </item>
+   </layout>
   </widget>
  </widget>
  <customwidgets>

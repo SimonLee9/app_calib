@@ -10,6 +10,7 @@
 #include "cam.h"
 #include "charuco.h"
 #include "auto_calibration.h"
+#include "reflect_panel.h"
 
 #include <QMainWindow>
 #include <QMessageBox>
@@ -57,6 +58,10 @@ public:
      void check_repeatability();
      void map_check();
      void plot_map_pts();
+     void reflect_panel_check();
+     void plot_scan_plane();
+     void plot_level_gauge();
+     void plot_pattern_legend();
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -66,6 +71,10 @@ private:
     // 키보드 넛지 로직 공통화: keyPressEvent(포커스가 일반 위젯일 때)와
     // eventFilter(VTK qvtkWidget처럼 event()를 오버라이드해 자체 처리하는 위젯일 때) 양쪽에서 호출
     bool handle_nudge_key(QKeyEvent* event);
+    // lb_level_gauge/lb_pattern_legend는 버튼이 아니라 버튼이 아닌 상태 표시라 툴바가 아닌
+    // qvtkWidget(3D 뷰) 위에 오버레이로 배치 — qvtkWidget이 리사이즈될 때마다 우측 상단에
+    // 다시 붙인다(사용자 요청, 08-19)
+    void reposition_reflect_overlays();
 
     Ui::MainWindow* ui;
 
@@ -95,6 +104,32 @@ private:
     std::vector<Eigen::Matrix4d> repeat_snapshot;   // [lidar_idx] 직전 저장 시점의 OFFSET
     std::vector<bool> has_snapshot;
     int repeat_run_no = 0;
+    // 리포트(save_report)에서 재사용할 마지막 반복성 판정: NOT_RUN / FIRST / PASS / FAIL
+    QString last_repeat_verdict = "NOT_RUN";
+
+    // 비프 안내(레이저 수신기 UX 차용): 존 심각도별 간격으로 소리, 레벨 도달 시 완료음 1회
+    double last_beep_t = 0.0;
+    int last_beep_severity = -1;
+
+    // 스테이션(정면/좌/우)별 존 히스테리시스: 히트가 한두 프레임 사라져도 0.6s 유지해
+    // pitch/roll 화살표가 검출 노이즈에 깜빡이지 않게 (08-19)
+    reflect_panel::Zone held_front_zone = reflect_panel::Zone::UNKNOWN;
+    reflect_panel::Zone held_left_zone = reflect_panel::Zone::UNKNOWN;
+    reflect_panel::Zone held_right_zone = reflect_panel::Zone::UNKNOWN;
+    double held_front_t = 0.0;
+    double held_left_t = 0.0;
+    double held_right_t = 0.0;
+
+    // 반사테이프 패널 roll/pitch 레벨링 상태 (lb_info 표시용)
+    QString reflect_status;
+    // find_reflector 순환 이동용: 최근 프레임에서 검출된 히트 목록 + 다음에 이동할 인덱스
+    std::vector<reflect_panel::PanelHit> last_reflect_hits;
+    int reflect_cycle_idx = 0;
+
+    // 검출 경계에서의 프레임간 hit 개수 흔들림(노이즈)이 그대로 lb_info 줄수 변화로 번져
+    // 깜빡여 보이는 것을 완화 — 개수가 "줄어드는" 변화만 짧게 보류(늘어나는 새 검출은 즉시 반영)
+    int reflect_hits_prev_count = 0;
+    double reflect_last_shrink_hold_t = 0.0;
 
     // ChArUco 코너 커버리지 히트맵 (가이드 캡처용)
     static constexpr int HEATMAP_GRID_W = 10;
@@ -120,9 +155,16 @@ private Q_SLOTS:
 
     void bt_reload_config();
     void bt_save();
+    void bt_save_report();
+    void bt_scan_save();
     void bt_set_tf();
     void bt_load_map();
     void bt_pose_capture();
+
+    void bt_view_top();
+    void bt_view_center();
+    void bt_view_reset();
+    void bt_find_reflector();
 
     void plot_loop();
 };

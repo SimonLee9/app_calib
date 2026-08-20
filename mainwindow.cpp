@@ -1,6 +1,21 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 
+// scan_plane 부채꼴 메쉬용
+#include <vtkPoints.h>
+#include <vtkCellArray.h>
+#include <vtkTriangle.h>
+#include <vtkPolyData.h>
+#include <vtkSmartPointer.h>
+#include <algorithm>
+#include <QPainter>
+#include <QPixmap>
+#include <QStatusBar>
+#include <QProcess>
+
+// reflect_panel_check() 근처에 정의됨 — bt_find_reflector()에서도 동일 Z 오프셋을 써야 해서 전방선언
+static double zone_z_offset(reflect_panel::Zone z);
+
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -13,10 +28,17 @@ MainWindow::MainWindow(QWidget* parent)
 
     connect(ui->bt_reload_config, SIGNAL(clicked()), this, SLOT(bt_reload_config()));
     connect(ui->bt_save, SIGNAL(clicked()), this, SLOT(bt_save()));
+    connect(ui->bt_save_report, SIGNAL(clicked()), this, SLOT(bt_save_report()));
+    connect(ui->bt_scan_save, SIGNAL(clicked()), this, SLOT(bt_scan_save()));
     connect(ui->bt_set_tf, SIGNAL(clicked()), this, SLOT(bt_set_tf()));
     connect(ui->bt_capture, SIGNAL(clicked()), this, SLOT(bt_capture()));
     connect(ui->bt_load_map, SIGNAL(clicked()), this, SLOT(bt_load_map()));
     connect(ui->bt_pose_capture, SIGNAL(clicked()), this, SLOT(bt_pose_capture()));
+
+    connect(ui->bt_view_top, SIGNAL(clicked()), this, SLOT(bt_view_top()));
+    connect(ui->bt_view_center, SIGNAL(clicked()), this, SLOT(bt_view_center()));
+    connect(ui->bt_view_reset, SIGNAL(clicked()), this, SLOT(bt_view_reset()));
+    connect(ui->bt_find_reflector, SIGNAL(clicked()), this, SLOT(bt_find_reflector()));
 
     connect(ui->cb_sensor, SIGNAL(currentIndexChanged(int)), this, SLOT(tf_select()));
     connect(ui->spb_tx, SIGNAL(valueChanged(double)), this, SLOT(tf_change()));
@@ -44,6 +66,21 @@ MainWindow::MainWindow(QWidget* parent)
     setup_vtk();
     Init_plot();
     tf_select();
+
+    // 이 로봇이 맞는지 화면에서 바로 확인 — slamnav2에서 자동 로드된 모델명 + 라이다 IP
+    // (기존엔 터미널 로그로만 확인 가능했음, 사용자 요청 08-19)
+    {
+        QString bar = config.get_robot_model().empty()
+                ? QString("robot: (slamnav2 config 없음 — app_calib 자체 설정 사용)")
+                : QString("robot: %1").arg(QString::fromStdString(config.get_robot_model()));
+        const auto& ips = config.get_lidar_ip();
+        for(size_t i = 0; i < ips.size(); ++i)
+        {
+            bar += QString("   lidar%1: %2").arg(i).arg(QString::fromStdString(ips[i]));
+        }
+        statusBar()->showMessage(bar);
+    }
+
     plot_timer.start(50);
 }
 
@@ -157,7 +194,21 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
             return true; // 소비: VTK 인터랙터로 전달하지 않음
         }
     }
+    if(watched == ui->qvtkWidget && event->type() == QEvent::Resize)
+    {
+        reposition_reflect_overlays();
+    }
     return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::reposition_reflect_overlays()
+{
+    const int MARGIN = 4;
+    int vw = ui->qvtkWidget->width();
+    int legend_x = vw - ui->lb_pattern_legend->width() - MARGIN;
+    ui->lb_pattern_legend->move(legend_x, MARGIN);
+    int gauge_x = legend_x - ui->lb_level_gauge->width() - MARGIN;
+    ui->lb_level_gauge->move(gauge_x, MARGIN);
 }
 
 void MainWindow::setup_vtk()
@@ -599,6 +650,8 @@ void MainWindow::check_repeatability()
 
     printf(COLOR_WHITE "[REPEAT] run %d\n%s" COLOR_WHITE, repeat_run_no, report.toStdString().c_str());
 
+    last_repeat_verdict = any_prev ? (all_pass ? "PASS" : "FAIL") : "FIRST";
+
     if(any_prev)
     {
         QString head = all_pass
@@ -608,6 +661,125 @@ void MainWindow::check_repeatability()
         QMessageBox::information(this, QString("Repeatability (run %1)").arg(repeat_run_no),
                                  head + "\n\n" + report + "\nlog: " + log_path);
     }
+}
+
+// 캘리브 결과 리포트(JSON) 내보내기 — 공장 검수(FAT/SAT) 산출물용 (사용자 요청, 08-19).
+// 레벨 판정: 현재 검출된 틸트 신호 존이 전부 CENTER면 PASS, 하나라도 위/아래면 FAIL,
+// 검출이 없으면 N/A. 종합 판정: 레벨 PASS + 반복성 PASS일 때만 PASS,
+// 어느 하나 FAIL이면 FAIL, 나머지는 INCOMPLETE(미수행 항목 명시).
+void MainWindow::bt_save_report()
+{
+    QJsonObject root;
+    root["timestamp"] = get_time_str();
+    root["robot_model"] = QString::fromStdString(config.get_robot_model());
+
+    QJsonArray lidars;
+    const auto& ips = config.get_lidar_ip();
+    for(int idx = 0; idx < config.get_lidar_sensor_num(); ++idx)
+    {
+        QJsonObject l;
+        l["index"] = idx;
+        if(idx < (int)ips.size()) l["ip"] = QString::fromStdString(ips[idx]);
+        Eigen::Vector6d off = TF_to_ZYX(config.get_lidar_tf_offset(idx));
+        Eigen::Vector6d cal = TF_to_ZYX(config.get_lidar_calib_tf(idx));
+        l["tf_offset"] = QString("%1,%2,%3,%4,%5,%6")
+                .arg(off[0],0,'f',6).arg(off[1],0,'f',6).arg(off[2],0,'f',6)
+                .arg(off[3]*R2D,0,'f',4).arg(off[4]*R2D,0,'f',4).arg(off[5]*R2D,0,'f',4);
+        l["calib_tf"] = QString("%1,%2,%3,%4,%5,%6")
+                .arg(cal[0],0,'f',6).arg(cal[1],0,'f',6).arg(cal[2],0,'f',6)
+                .arg(cal[3]*R2D,0,'f',4).arg(cal[4]*R2D,0,'f',4).arg(cal[5]*R2D,0,'f',4);
+        lidars.append(l);
+    }
+    root["lidars"] = lidars;
+
+    // 레벨(reflect) 판정 — REFERENCE/UNKNOWN은 틸트 신호가 아니라 제외
+    int n_tilt = 0, n_center = 0;
+    QJsonArray hits_json;
+    for(const auto& h : last_reflect_hits)
+    {
+        QJsonObject hj;
+        hj["zone"] = reflect_panel::zone_guidance(h.zone);
+        hj["bearing_deg"] = QString::number(h.bearing_deg, 'f', 1);
+        hj["distance_m"] = QString::number(h.range_m, 'f', 2);
+        hits_json.append(hj);
+        switch(h.zone)
+        {
+        case reflect_panel::Zone::CENTER: ++n_tilt; ++n_center; break;
+        case reflect_panel::Zone::ABOVE:
+        case reflect_panel::Zone::BELOW:
+        case reflect_panel::Zone::FAR_ABOVE:
+        case reflect_panel::Zone::FAR_BELOW: ++n_tilt; break;
+        default: break;
+        }
+    }
+    root["reflect_hits"] = hits_json;
+    QString level_verdict = (n_tilt == 0) ? "N/A" : (n_center == n_tilt ? "PASS" : "FAIL");
+    root["level_verdict"] = level_verdict;
+    root["repeat_verdict"] = last_repeat_verdict;
+
+    QString overall;
+    if(level_verdict == "FAIL" || last_repeat_verdict == "FAIL") overall = "FAIL";
+    else if(level_verdict == "PASS" && last_repeat_verdict == "PASS") overall = "PASS";
+    else overall = "INCOMPLETE";
+    root["overall_verdict"] = overall;
+
+    QString path = QFileInfo(config.get_config_path()).absolutePath()
+            + QString("/report_%1.json").arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss"));
+    QFile f(path);
+    if(!f.open(QIODevice::WriteOnly | QIODevice::Text))
+    {
+        QMessageBox::warning(this, "save_report", "리포트 파일 열기 실패: " + path);
+        return;
+    }
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    f.close();
+
+    QMessageBox::information(this, "save_report",
+        QString("종합 판정: %1\n(level: %2, repeatability: %3)\n\n저장 위치: %4")
+            .arg(overall, level_verdict, last_repeat_verdict, path));
+}
+
+// 현재 선택된 sick 라이다의 반사 스캔(원시 점) 스냅샷을 CSV로 저장 — 실거리(5m) 실험에서
+// 위치별 원시 데이터를 남겨두면 임계값이 안 맞아도 지그 재방문 없이 사후 분석 가능
+// (SOPAS ET 데이터 레코더에 해당, 사용자 요청 08-19)
+void MainWindow::bt_scan_save()
+{
+    QString current_text = ui->cb_sensor->currentText();
+    QStringList list = current_text.split("_");
+    if(list.size() < 2 || list[0] != "sick")
+    {
+        QMessageBox::warning(this, "scan_save", "sick 라이다를 콤보박스에서 선택 후 사용하세요.");
+        return;
+    }
+    int idx = list[1].toInt();
+
+    RAW_PT_XYZR scan = lidar.get_cur_reflect_scan(idx);
+    if(scan.pt.empty())
+    {
+        QMessageBox::warning(this, "scan_save", "스캔 데이터가 없습니다 (라이다 연결 확인).");
+        return;
+    }
+
+    QString path = QFileInfo(config.get_config_path()).absolutePath()
+            + QString("/scan_%1_sick%2.csv")
+              .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss")).arg(idx);
+    QFile f(path);
+    if(!f.open(QIODevice::WriteOnly | QIODevice::Text))
+    {
+        QMessageBox::warning(this, "scan_save", "파일 열기 실패: " + path);
+        return;
+    }
+    QTextStream out(&f);
+    out << "x_m,y_m,intensity\n";
+    for(const auto& p : scan.pt)
+    {
+        out << QString::number(p.x, 'f', 4) << "," << QString::number(p.y, 'f', 4) << ","
+            << QString::number(p.intensity, 'f', 3) << "\n";
+    }
+    f.close();
+
+    QMessageBox::information(this, "scan_save",
+        QString("%1 점 저장 완료\n%2").arg(scan.pt.size()).arg(path));
 }
 
 void MainWindow::bt_set_tf()
@@ -741,6 +913,70 @@ void MainWindow::bt_pose_capture()
     }
 }
 
+// 뷰 컨트롤: 로봇 원점(0,0,0) 기준. Top=바로 위에서 내려다봄, Center=로봇을 대각선에서
+// 바라보는 기본 구도로 초점 이동, Reset=PCL 기본 자동맞춤(전체 씬 프레이밍)으로 복귀.
+void MainWindow::bt_view_top()
+{
+    viewer->setCameraPosition(0, 0, 10,  0, 0, 0,  1, 0, 0);
+    ui->qvtkWidget->renderWindow()->Render();
+}
+
+void MainWindow::bt_view_center()
+{
+    viewer->setCameraPosition(-4, -4, 3,  0, 0, 0,  0, 0, 1);
+    ui->qvtkWidget->renderWindow()->Render();
+}
+
+void MainWindow::bt_view_reset()
+{
+    viewer->resetCamera();
+    ui->qvtkWidget->renderWindow()->Render();
+}
+
+// find_reflector: 최근 reflect_panel_check()가 검출한 히트를 순서대로 순환하며 그 위치를 바라봄
+void MainWindow::bt_find_reflector()
+{
+    if(last_reflect_hits.empty())
+    {
+        printf(COLOR_YELLOW "[FIND] no reflect target detected yet\n" COLOR_WHITE);
+        return;
+    }
+
+    QString current_text = ui->cb_sensor->currentText();
+    QStringList list = current_text.split("_");
+    if(list.size() < 2 || list[0] != "sick")
+    {
+        return;
+    }
+    int idx = list[1].toInt();
+    Eigen::Matrix4d cur_tf = config.get_lidar_calib_tf(idx);
+
+    reflect_cycle_idx = reflect_cycle_idx % (int)last_reflect_hits.size();
+    const auto& h = last_reflect_hits[reflect_cycle_idx];
+
+    Eigen::Vector2d centroid_2d = Eigen::Vector2d::Zero();
+    for(const auto& pt2d : h.points) centroid_2d += pt2d;
+    if(!h.points.empty()) centroid_2d /= (double)h.points.size();
+
+    Eigen::Vector3d centroid_local(centroid_2d.x(), centroid_2d.y(), 0.0);
+    Eigen::Vector3d centroid_world = cur_tf.block(0,0,3,3) * centroid_local + cur_tf.block(0,3,3,1);
+    // 화면에 표시된 마커와 동일한 Z 오프셋을 카메라 초점에도 적용 (마커 위치와 정확히 일치시킴)
+    centroid_world.z() += zone_z_offset(h.zone);
+
+    // 반사판을 로봇 쪽에서 살짝 물러난 지점(2m)에서, 약간 높은 각도로 내려다보며 바라봄
+    Eigen::Vector3d dir = centroid_world.normalized();
+    Eigen::Vector3d cam_pos = centroid_world - dir * 2.0 + Eigen::Vector3d(0, 0, 1.0);
+    viewer->setCameraPosition(cam_pos.x(), cam_pos.y(), cam_pos.z(),
+                              centroid_world.x(), centroid_world.y(), centroid_world.z(),
+                              0, 0, 1);
+    ui->qvtkWidget->renderWindow()->Render();
+
+    printf(COLOR_WHITE "[FIND] target %d/%d - bearing %.1fdeg range %.2fm\n" COLOR_WHITE,
+           reflect_cycle_idx + 1, (int)last_reflect_hits.size(), h.bearing_deg, h.range_m);
+
+    ++reflect_cycle_idx;
+}
+
 // G2: map_check 체크 시 seed 포즈를 1회 입력받고 scan-to-map 검증 루프 구동
 void MainWindow::map_check()
 {
@@ -855,6 +1091,40 @@ void MainWindow::plot_map_pts()
     map_drawn = true;
 }
 
+// 상태 텍스트 줄별 색상 — 존 마커 태그를 zone_color와 같은 색으로 칠해 글을 안 읽어도
+// 훑어보기로 상태 파악 가능하게(사용자 요청, 08-19). 태그 검사 순서 주의: [FAR ABOVE]가
+// [ABOVE]보다 먼저 와야 함(부분 문자열).
+static QString colorize_info_html(const QString& plain)
+{
+    static const std::vector<std::pair<QString, QString>> tag_colors = {
+        {"[FAR ABOVE]", "#4A96FF"},
+        {"[FAR BELOW]", "#FF4A4A"},
+        {"[ABOVE]",     "#00DCDC"},
+        {"[BELOW]",     "#FFA030"},
+        {"[OK]",        "#30E030"},
+        {"[REF]",       "#C8C8C8"},
+        {"[?]",         "#909090"},
+    };
+
+    QStringList out;
+    for(const QString& line : plain.split('\n'))
+    {
+        QString esc = line.toHtmlEscaped();
+        // 리치텍스트는 연속 공백을 접으므로 들여쓰기 유지용 치환
+        int lead = 0;
+        while(lead < esc.size() && esc[lead] == ' ') ++lead;
+        esc = QString("&nbsp;").repeated(lead) + esc.mid(lead);
+
+        QString color = "white";
+        for(const auto& tc : tag_colors)
+        {
+            if(line.contains(tc.first)) { color = tc.second; break; }
+        }
+        out << QString("<span style=\"color:%1;\">%2</span>").arg(color, esc);
+    }
+    return out.join("<br>");
+}
+
 void MainWindow::plot_text()
 {
     QString info = lidar.get_lidar_info_str();
@@ -870,7 +1140,19 @@ void MainWindow::plot_text()
         info += "\n" + marker_status;
     }
 
-    ui->lb_info->setText(info);
+    if(!reflect_status.isEmpty())
+    {
+        info += "\n" + reflect_status;
+    }
+
+    ui->lb_info->setTextFormat(Qt::RichText);
+    ui->lb_info->setText(colorize_info_html(info));
+    ui->lb_info->setStyleSheet(QString("color: white; font-size: %1pt;").arg(ui->spb_font_size->value()));
+
+    // 카메라 센서 선택 시 좌측 상단 영상(lb_screen, 0~331px)과 겹치지 않게 오른쪽으로 비킴
+    QString sensor_kind = ui->cb_sensor->currentText().split("_")[0];
+    bool cam_selected = (sensor_kind == "orbbec" || sensor_kind == "oak-d");
+    ui->lb_info->move(cam_selected ? 340 : 4, 0);
 }
 
 void MainWindow::plot_img()
@@ -1452,6 +1734,742 @@ void MainWindow::lidar_matching()
     }
 }
 
+// 존별 하이라이트 색상 — 글씨를 안 읽어도 위치를 바로 알 수 있게. CENTER=녹색(정상)을
+// 기준으로 위(ABOVE/FAR_ABOVE)는 청/시안, 아래(BELOW/FAR_BELOW)는 주황/빨강으로 대비.
+static void zone_color(reflect_panel::Zone z, int& r, int& g, int& b)
+{
+    switch(z)
+    {
+    case reflect_panel::Zone::CENTER:    r = 0;   g = 220; b = 0;   break;
+    case reflect_panel::Zone::ABOVE:     r = 0;   g = 220; b = 220; break; // 시안 — 약간 위
+    case reflect_panel::Zone::FAR_ABOVE: r = 0;   g = 100; b = 255; break; // 파랑 — 많이 위
+    case reflect_panel::Zone::BELOW:     r = 255; g = 150; b = 0;   break; // 주황 — 약간 아래
+    case reflect_panel::Zone::FAR_BELOW: r = 255; g = 0;   b = 0;   break; // 빨강 — 많이 아래
+    case reflect_panel::Zone::REFERENCE: r = 220; g = 220; b = 220; break; // 회백 — 자가진단용, 틸트 신호 아님
+    default:                              r = 130; g = 130; b = 130; break; // UNKNOWN — 회색
+    }
+}
+
+// 마커/라벨/연결선 표시 전용 Z축 오프셋 — 2D 라이다는 실제 높이를 측정 못 하지만, 어느 구간이
+// 검출됐는지는 이미 아니까 그 상대 높이감을 화면에서 눈으로도 바로 보이게 흉내낸다.
+// 원시 라이다 포인트(흰 점)에는 적용하지 않음 — 실측값을 왜곡하지 않기 위함.
+static double zone_z_offset(reflect_panel::Zone z)
+{
+    switch(z)
+    {
+    case reflect_panel::Zone::FAR_ABOVE: return 0.5;
+    case reflect_panel::Zone::ABOVE:     return 0.25;
+    case reflect_panel::Zone::CENTER:    return 0.0;
+    case reflect_panel::Zone::BELOW:     return -0.25;
+    case reflect_panel::Zone::FAR_BELOW: return -0.5;
+    default:                              return 0.0; // REFERENCE/UNKNOWN — 틸트 신호 아님, 기준선 유지
+    }
+}
+
+// reflect_panel_check()가 매 프레임 그리는 원형 마커 이름 규칙. 프레임마다 개수가 달라지므로
+// 항상 이 상한까지 지우고 다시 그린다 (removeShape는 없는 id를 줘도 안전하게 무시함).
+static const int MAX_REFLECT_MARKERS = 32;
+
+static void clear_reflect_markers(boost::shared_ptr<pcl::visualization::PCLVisualizer>& viewer)
+{
+    for(int i = 0; i < MAX_REFLECT_MARKERS; ++i)
+    {
+        viewer->removeShape("reflect_marker_" + std::to_string(i));
+        viewer->removeShape("reflect_link_" + std::to_string(i));
+        viewer->removeText3D("reflect_label_" + std::to_string(i));
+    }
+    viewer->removeShape("reflect_lidar_status");
+    viewer->removeShape("reflect_pitch_arrow");
+    viewer->removeShape("reflect_roll_arrow");
+}
+
+// 반사테이프 패널 기반 라이다 roll/pitch 레벨링 (reflect_panel.h 참조).
+// 5m 거리의 패널(센터 200mm/하단 20mm x6/상단 10mm x11 반사테이프)을 정면·좌·우에
+// 세워두고, 현재 선택된 라이다가 어느 폭의 구간에 맞았는지로 "위/아래로 기울이세요"를 안내.
+void MainWindow::reflect_panel_check()
+{
+    const std::string reflect_cloud_name = "reflect_panel_cloud";
+
+    if(!ui->ckb_reflect_panel->isChecked())
+    {
+        reflect_status.clear();
+        if(viewer->contains(reflect_cloud_name)) viewer->removePointCloud(reflect_cloud_name);
+        clear_reflect_markers(viewer);
+        return;
+    }
+
+    QString current_text = ui->cb_sensor->currentText();
+    QStringList list = current_text.split("_");
+    if(list.size() < 2 || list[0] != "sick")
+    {
+        reflect_status = "[REFLECT] select a sick lidar in the combo box";
+        if(viewer->contains(reflect_cloud_name)) viewer->removePointCloud(reflect_cloud_name);
+        clear_reflect_markers(viewer);
+        return;
+    }
+    int idx = list[1].toInt();
+
+    RAW_PT_XYZR scan = lidar.get_cur_reflect_scan(idx);
+    if(scan.pt.empty())
+    {
+        reflect_status = "[REFLECT] waiting for scan...";
+        if(viewer->contains(reflect_cloud_name)) viewer->removePointCloud(reflect_cloud_name);
+        clear_reflect_markers(viewer);
+        return;
+    }
+
+    reflect_panel::Params prm;
+    prm.intensity_threshold = config.get_reflect_intensity_threshold();
+    prm.cluster_gap_m = config.get_reflect_cluster_gap_m();
+    prm.min_points = config.get_reflect_min_points();
+    prm.max_width_ratio = config.get_reflect_max_width_ratio();
+    prm.center_width_m = config.get_reflect_center_width_m();
+    prm.below_width_m = config.get_reflect_below_width_m();
+    prm.below_count = config.get_reflect_below_count();
+    prm.below_gap_m = config.get_reflect_below_gap_m();
+    prm.above_width_m = config.get_reflect_above_width_m();
+    prm.above_count = config.get_reflect_above_count();
+    prm.above_gap_m = config.get_reflect_above_gap_m();
+    prm.group_gap_m = config.get_reflect_group_gap_m();
+    prm.reference_width_m = config.get_reflect_reference_width_m();
+    prm.reference_healthy_min = config.get_reflect_reference_healthy_min();
+    prm.far_above_width_m = config.get_reflect_far_above_width_m();
+    prm.far_below_count = config.get_reflect_far_below_count();
+    prm.far_below_width_m = config.get_reflect_far_below_width_m();
+
+    auto hits = reflect_panel::detect(scan, prm);
+
+    // 클러스터 경계에서의 프레임간 hit 개수 흔들림(검출 노이즈)이 그대로 lb_info 줄수 변화로
+    // 번져 깜빡여 보이는 것을 완화: 개수가 "줄어드는" 프레임만 짧게(0.4s) 보류하고 이전 표시를
+    // 그대로 유지한다. 늘어나거나 그대로면 지연 없이 즉시 반영 — 새 검출을 숨기지 않기 위함.
+    double now_t = get_time();
+    if((int)hits.size() < reflect_hits_prev_count && (now_t - reflect_last_shrink_hold_t) < 0.4)
+    {
+        return;
+    }
+    reflect_hits_prev_count = (int)hits.size();
+    reflect_last_shrink_hold_t = now_t;
+
+    if(hits.empty())
+    {
+        reflect_status = "[REFLECT] no reflective target found (check intensity threshold / panel range)";
+        if(viewer->contains(reflect_cloud_name)) viewer->removePointCloud(reflect_cloud_name);
+        clear_reflect_markers(viewer);
+        return;
+    }
+
+    // 읽기 편하도록 CENTER(정상)를 제일 먼저 — 그 다음 약한 틀어짐(ABOVE/BELOW), 심한 틀어짐
+    // (FAR_ABOVE/FAR_BELOW), 자가진단(REFERENCE), 마지막 노이즈(UNKNOWN) 순
+    auto zone_rank = [](reflect_panel::Zone z) -> int
+    {
+        switch(z)
+        {
+        case reflect_panel::Zone::CENTER:    return 0;
+        case reflect_panel::Zone::ABOVE:     return 1;
+        case reflect_panel::Zone::BELOW:     return 2;
+        case reflect_panel::Zone::FAR_ABOVE: return 3;
+        case reflect_panel::Zone::FAR_BELOW: return 4;
+        case reflect_panel::Zone::REFERENCE: return 5;
+        default:                              return 6;
+        }
+    };
+    std::stable_sort(hits.begin(), hits.end(), [&](const reflect_panel::PanelHit& a, const reflect_panel::PanelHit& b)
+    {
+        return zone_rank(a.zone) < zone_rank(b.zone);
+    });
+
+    // 존별 개수 요약 — 3D 뷰에서 점 하나하나 세는 대신 한 줄로 몇 개가 검출됐는지 바로 확인
+    // (reference는 roll/pitch 신호가 아니라 자가진단용이라 요약 카운트에서는 제외)
+    int n_center = 0, n_above = 0, n_below = 0, n_far_above = 0, n_far_below = 0, n_reference = 0, n_unknown = 0;
+    for(const auto& h : hits)
+    {
+        switch(h.zone)
+        {
+        case reflect_panel::Zone::CENTER:    n_center++;    break;
+        case reflect_panel::Zone::ABOVE:     n_above++;     break;
+        case reflect_panel::Zone::BELOW:     n_below++;     break;
+        case reflect_panel::Zone::FAR_ABOVE: n_far_above++; break;
+        case reflect_panel::Zone::FAR_BELOW: n_far_below++; break;
+        case reflect_panel::Zone::REFERENCE: n_reference++; break;
+        default:                              n_unknown++;   break;
+        }
+    }
+
+    QString msg = QString("[REFLECT] detected: %1  (center:%2 above:%3 below:%4 far_above:%5 far_below:%6 unknown:%7)")
+            .arg(hits.size()).arg(n_center).arg(n_above).arg(n_below).arg(n_far_above).arg(n_far_below).arg(n_unknown);
+    int hit_id = 0;
+    for(const auto& h : hits)
+    {
+        ++hit_id;
+        bool is_set_hit = (h.width_m <= 0.0); // 합쳐진 플레이트(그룹) hit은 width_m이 항상 0 — 존과 무관하게 판별
+        QString width_str = is_set_hit ? QString("set x%1").arg(h.piece_count) : QString("%1mm").arg(h.width_m * 1e3, 0, 'f', 1);
+        msg += QString("\n  #%1 %2 - bearing %3deg distance %4m width %5 (%6 pts)")
+                .arg(hit_id)
+                .arg(reflect_panel::zone_guidance(h.zone))
+                .arg(h.bearing_deg, 0, 'f', 1)
+                .arg(h.range_m, 0, 'f', 2)
+                .arg(width_str)
+                .arg(h.num_pts);
+
+        // 진단 수치(rms/sr/조각 평균)는 현장 작업자에겐 소음이라 debug_info 체크 시에만 표시
+        // (사용자 확인, 08-19). rms/sr: 직선 이탈 정도 — 크면 테이프 기울어짐/노이즈 의심.
+        if(ui->ckb_debug_info->isChecked())
+        {
+            msg += QString(" rms=%1mm sr=%2")
+                    .arg(h.rms_m * 1e3, 0, 'f', 1)
+                    .arg(h.straight_ratio, 0, 'f', 3);
+            // 묶인 조각(ABOVE/BELOW 후보)이 왜 매칭 실패했는지(폭 vs 간격) 바로 보이게
+            if(h.piece_count > 1)
+            {
+                msg += QString("\n      avg piece %1mm, avg gap(center-center) %2mm")
+                        .arg(h.avg_piece_width_m * 1e3, 0, 'f', 1)
+                        .arg(h.avg_piece_gap_m * 1e3, 0, 'f', 1);
+            }
+        }
+
+        // 자가진단: 기준 패치 실측 반사율이 건전 최소치보다 낮으면 경고
+        if(h.zone == reflect_panel::Zone::REFERENCE)
+        {
+            bool ok = h.avg_intensity >= prm.reference_healthy_min;
+            msg += QString("\n  [REF] intensity=%1 (healthy >= %2) - %3")
+                    .arg(h.avg_intensity, 0, 'f', 2)
+                    .arg(prm.reference_healthy_min, 0, 'f', 2)
+                    .arg(ok ? "OK" : "DEGRADED, check tape condition");
+        }
+    }
+
+    // 2개 이상 검출됐을 때 서로 간 베어링 각도차 — 거리 정보 없이도 라이다가 직접 재는 각도라
+    // 지그의 실제 배치 간격(예: 정면/좌/우 ~90도 간격)이 의도대로 됐는지 바로 확인 가능
+    if(hits.size() >= 2)
+    {
+        std::vector<double> bearings;
+        for(const auto& h : hits) bearings.push_back(h.bearing_deg);
+        std::sort(bearings.begin(), bearings.end());
+
+        QString angle_line = "[ANGLE] bearing gaps:";
+        for(size_t i = 0; i + 1 < bearings.size(); ++i)
+        {
+            angle_line += QString(" %1deg").arg(bearings[i + 1] - bearings[i], 0, 'f', 1);
+        }
+        msg += "\n  " + angle_line;
+    }
+
+    reflect_status = msg;
+
+    // 검출된 클러스터를 흰색으로 하이라이트 (raw lidar_pts와 동일 CALIB TF 적용)
+    Eigen::Matrix4d cur_tf = config.get_lidar_calib_tf(idx);
+    pcl::PointCloud<pcl::PointXYZRGB>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZRGB>);
+    for(const auto& h : hits)
+    {
+        for(const auto& pt2d : h.points)
+        {
+            Eigen::Vector3d pt_point(pt2d.x(), pt2d.y(), 0.0);
+            auto cur_point = cur_tf.block(0,0,3,3) * pt_point + cur_tf.block(0,3,3,1);
+            cloud->emplace_back((float)cur_point(0,0), (float)cur_point(1,0), (float)cur_point(2,0), 255, 255, 255);
+        }
+    }
+    if(!viewer->updatePointCloud(cloud, reflect_cloud_name))
+    {
+        viewer->addPointCloud(cloud, reflect_cloud_name);
+    }
+    viewer->setPointCloudRenderingProperties(pcl::visualization::PCL_VISUALIZER_POINT_SIZE, 6, reflect_cloud_name);
+
+    // 존별 색상 원형 마커: 흰 점 위치를 글씨 없이도 한눈에(위=청/시안, 정상=녹색, 아래=주황/빨강)
+    // + reflect_link 체크 시 라이다 원점 -> 각 반사판까지 같은 색으로 연결선 표시
+    clear_reflect_markers(viewer);
+    bool draw_marker = ui->ckb_reflect_marker->isChecked();
+    bool draw_link = ui->ckb_reflect_link->isChecked();
+    Eigen::Vector3d lidar_origin_world = cur_tf.block(0,3,3,1);
+    int marker_idx = 0;
+    for(const auto& h : hits)
+    {
+        if(h.points.empty() || marker_idx >= MAX_REFLECT_MARKERS)
+        {
+            continue;
+        }
+
+        Eigen::Vector2d centroid_2d = Eigen::Vector2d::Zero();
+        for(const auto& pt2d : h.points) centroid_2d += pt2d;
+        centroid_2d /= (double)h.points.size();
+
+        Eigen::Vector3d centroid_local(centroid_2d.x(), centroid_2d.y(), 0.0);
+        Eigen::Vector3d centroid_world = cur_tf.block(0,0,3,3) * centroid_local + cur_tf.block(0,3,3,1);
+        // 마커 전용 Z 오프셋: 실측 높이가 아니라 검출된 구간(zone)의 상대 위치를 시각적으로 표현
+        centroid_world.z() += zone_z_offset(h.zone);
+
+        int r, g, b;
+        zone_color(h.zone, r, g, b);
+        pcl::PointXYZ center((float)centroid_world.x(), (float)centroid_world.y(), (float)centroid_world.z());
+
+        // 마커 구/라벨이 실제 흰 반사점을 가려서 안 보이는 문제 — 체크박스로 껐다 켤 수 있게
+        // (사용자 확인, 08-19). 연결선(reflect_link)은 점을 가리지 않으니 별도 토글 유지.
+        if(draw_marker)
+        {
+            std::string name = "reflect_marker_" + std::to_string(marker_idx);
+            viewer->addSphere(center, 0.06, r / 255.0, g / 255.0, b / 255.0, name);
+
+            // 텍스트 목록의 #번호와 매칭되는 3D 라벨 — 어느 구슬이 몇 번인지 바로 확인
+            std::string label_name = "reflect_label_" + std::to_string(marker_idx);
+            pcl::PointXYZ label_pos((float)centroid_world.x(), (float)centroid_world.y(), (float)(centroid_world.z() + 0.12));
+            viewer->addText3D("#" + std::to_string(marker_idx + 1), label_pos, 0.08, 1.0, 1.0, 1.0, label_name);
+        }
+
+        if(draw_link)
+        {
+            std::string link_name = "reflect_link_" + std::to_string(marker_idx);
+            pcl::PointXYZ origin_pt((float)lidar_origin_world.x(), (float)lidar_origin_world.y(), (float)lidar_origin_world.z());
+            viewer->addLine(origin_pt, center, r / 255.0, g / 255.0, b / 255.0, link_name);
+        }
+        ++marker_idx;
+    }
+
+    // 라이다 자기 위치에도 종합 상태 구슬 표시 — 게이지(2D)를 안 봐도 3D 뷰에서 라이다 바로
+    // 옆에서 "지금 이 라이다가 잘 나오고 있나"를 바로 확인. 검출된 히트 중 가장 심한 존의
+    // 색을 대표색으로 사용(REFERENCE/UNKNOWN은 틸트 신호가 아니라 제외).
+    auto zone_severity = [](reflect_panel::Zone z) -> int
+    {
+        switch(z)
+        {
+        case reflect_panel::Zone::FAR_ABOVE:
+        case reflect_panel::Zone::FAR_BELOW: return 2;
+        case reflect_panel::Zone::ABOVE:
+        case reflect_panel::Zone::BELOW:     return 1;
+        case reflect_panel::Zone::CENTER:    return 0;
+        default:                              return -1;
+        }
+    };
+    int best_severity = -1;
+    reflect_panel::Zone worst_zone = reflect_panel::Zone::UNKNOWN;
+    for(const auto& h : hits)
+    {
+        int s = zone_severity(h.zone);
+        if(s > best_severity)
+        {
+            best_severity = s;
+            worst_zone = h.zone;
+        }
+    }
+    if(best_severity >= 0)
+    {
+        int r, g, b;
+        zone_color(worst_zone, r, g, b);
+        pcl::PointXYZ lidar_pt((float)lidar_origin_world.x(), (float)lidar_origin_world.y(), (float)lidar_origin_world.z());
+        viewer->addSphere(lidar_pt, 0.09, r / 255.0, g / 255.0, b / 255.0, "reflect_lidar_status");
+    }
+
+    // 비프 안내(레이저 레벨 수신기 UX 차용) — 작업자가 나사를 돌리며 화면을 못 볼 때 소리로
+    // 중심 접근을 알림(사용자 요청, 08-19). FAR=느린 비프(1.2s), NEAR=빠른 비프(0.4s),
+    // CENTER 도달=완료음 1회 후 침묵. ckb_beep 해제 = 뮤트.
+    if(ui->ckb_beep->isChecked())
+    {
+        if(best_severity >= 1)
+        {
+            double interval = (best_severity >= 2) ? 1.2 : 0.4;
+            if(now_t - last_beep_t >= interval)
+            {
+                QProcess::startDetached("paplay", {"/usr/share/sounds/freedesktop/stereo/bell.oga"});
+                last_beep_t = now_t;
+            }
+        }
+        else if(best_severity == 0 && last_beep_severity > 0)
+        {
+            // 방금 레벨에 도달한 순간에만 1회
+            QProcess::startDetached("paplay", {"/usr/share/sounds/freedesktop/stereo/complete.oga"});
+        }
+    }
+    last_beep_severity = best_severity;
+
+    // 방향 가이드(pitch/roll)를 라이다 위치에 화살표로 표시.
+    // pitch: 정면(0도 근처) 히트 하나로 판단 가능 — ABOVE면 앞을 숙여라(내려), BELOW면 들어올려라.
+    // roll: 원리상 좌/우 히트가 동시에 있어야만 방향을 가를 수 있다(정면 하나로는 pitch와 섞여
+    // 분리 불가 — 사용자 확인, 08-06). 좌/우 중 하나라도 없으면 "판단불가"로 표시.
+    {
+        // 허용각 ±45° = 스테이션 간격(90°)의 절반 — 빈틈/중복 없이 전 구간 커버.
+        // 기존 ±30°에서는 실측 배치의 33.7° 히트가 정면에도 좌측에도 못 들어가 검출되고도
+        // 화살표가 "판단불가"로 버려졌음(사용자 확인, 08-19).
+        const double ANGLE_TOL_DEG = 45.0;
+        const reflect_panel::PanelHit* front_hit = nullptr;
+        const reflect_panel::PanelHit* left_hit = nullptr;
+        const reflect_panel::PanelHit* right_hit = nullptr;
+        for(const auto& h : hits)
+        {
+            if(zone_severity(h.zone) < 0) continue; // REFERENCE/UNKNOWN 제외
+            if(!front_hit && std::abs(h.bearing_deg) <= ANGLE_TOL_DEG) front_hit = &h;
+            else if(!left_hit && h.bearing_deg > ANGLE_TOL_DEG && h.bearing_deg <= 90.0 + ANGLE_TOL_DEG) left_hit = &h;
+            else if(!right_hit && h.bearing_deg < -ANGLE_TOL_DEG && h.bearing_deg >= -90.0 - ANGLE_TOL_DEG) right_hit = &h;
+        }
+
+        // 순간 드롭아웃(존이 한 프레임 UNKNOWN으로 튐 등)에 화살표가 깜빡이지 않게, 스테이션
+        // 히트가 잠깐 사라져도 0.6s 동안은 직전 존을 유지 (히스테리시스, 사용자 확인 08-19)
+        const double STATION_HOLD_S = 0.6;
+        auto hold_station = [&](const reflect_panel::PanelHit* hit,
+                                 reflect_panel::Zone& held_zone, double& held_t,
+                                 bool& has, double& dz)
+        {
+            if(hit)
+            {
+                held_zone = hit->zone;
+                held_t = now_t;
+            }
+            has = (hit != nullptr) || (held_t > 0.0 && (now_t - held_t) < STATION_HOLD_S);
+            dz = has ? zone_z_offset(held_zone) : 0.0;
+        };
+        bool front_has, left_has, right_has;
+        double front_dz, left_dz, right_dz;
+        hold_station(front_hit, held_front_zone, held_front_t, front_has, front_dz);
+        hold_station(left_hit,  held_left_zone,  held_left_t,  left_has,  left_dz);
+        hold_station(right_hit, held_right_zone, held_right_t, right_has, right_dz);
+
+        const double ARROW_LEN = 0.18;
+        const double ARROW_OFFSET = 0.15;
+
+        // 상태를 항상 화살표로 통일 표시 — 판단불가=회색 수평, 레벨=초록 수평(반대쪽으로 눕혀
+        // 구분), 보정필요=색상 수직(방향에 따라 위/아래). base_axis: 0=X축따라 수평(pitch용),
+        // 1=Y축따라 수평(roll용)
+        auto draw_guide_arrow = [&](const std::string& id, const Eigen::Vector3d& base, int base_axis,
+                                     bool has_data, double dz, double r, double g, double b)
+        {
+            Eigen::Vector3d tip = base;
+            if(!has_data)
+            {
+                if(base_axis == 0) tip.y() += ARROW_LEN; else tip.x() += ARROW_LEN;
+                r = 0.6; g = 0.6; b = 0.6; // 회색 — 판단불가
+            }
+            else if(std::abs(dz) < 1e-6)
+            {
+                if(base_axis == 0) tip.y() -= ARROW_LEN; else tip.x() -= ARROW_LEN;
+                r = 0.0; g = 0.8; b = 0.0; // 초록 — 레벨
+            }
+            else
+            {
+                tip.z() += (dz > 0 ? -ARROW_LEN : ARROW_LEN); // >0(above류)=아래로, <0(below류)=위로
+            }
+            pcl::PointXYZ tip_pt((float)tip.x(), (float)tip.y(), (float)tip.z());
+            pcl::PointXYZ base_pt((float)base.x(), (float)base.y(), (float)base.z());
+            viewer->addArrow(tip_pt, base_pt, r, g, b, false, id);
+        };
+
+        // pitch: 라이다보다 앞쪽(local +X)에 표시. 정면 히트 ABOVE면 숙여라(아래 방향), BELOW면
+        // 들어올려라(위 방향)
+        Eigen::Vector3d pitch_base = lidar_origin_world + Eigen::Vector3d(ARROW_OFFSET, 0, 0);
+        draw_guide_arrow("reflect_pitch_arrow", pitch_base, 0, front_has, front_dz, 0.9, 0.6, 0.0);
+
+        // roll: 라이다보다 좌측(local +Y)에 표시. 좌/우 둘 다 있어야만 방향 결정(없으면 회색)
+        Eigen::Vector3d roll_base = lidar_origin_world + Eigen::Vector3d(0, ARROW_OFFSET, 0);
+        bool roll_has_data = left_has && right_has;
+        double roll_diff = roll_has_data ? (left_dz - right_dz) : 0.0;
+        draw_guide_arrow("reflect_roll_arrow", roll_base, 1, roll_has_data, roll_diff, 0.9, 0.0, 0.9);
+    }
+
+    // 임계값 튜닝용 프레임별 측정 기록 — debug_info 체크 시에만. 폭/간격이 프레임마다 얼마나
+    // 출렁이는지 데이터로 보고 REFLECT_* 파라미터를 정할 수 있게 (사용자 요청, 08-19).
+    // ponytail: 매 프레임 open/append/close — 디버그 전용이라 충분, 상시 로깅으로 바뀌면 QFile 멤버로.
+    if(ui->ckb_debug_info->isChecked())
+    {
+        QString log_path = QFileInfo(config.get_config_path()).absolutePath() + "/reflect_log.csv";
+        bool new_file = !QFileInfo::exists(log_path);
+        QFile log_file(log_path);
+        if(log_file.open(QIODevice::Append | QIODevice::Text))
+        {
+            QTextStream log(&log_file);
+            if(new_file)
+            {
+                log << "timestamp,hit,zone,bearing_deg,range_m,width_mm,piece_count,avg_piece_mm,avg_gap_mm,rms_mm,sr,num_pts\n";
+            }
+            auto zone_name = [](reflect_panel::Zone z) -> const char*
+            {
+                switch(z)
+                {
+                case reflect_panel::Zone::CENTER:    return "CENTER";
+                case reflect_panel::Zone::ABOVE:     return "ABOVE";
+                case reflect_panel::Zone::BELOW:     return "BELOW";
+                case reflect_panel::Zone::FAR_ABOVE: return "FAR_ABOVE";
+                case reflect_panel::Zone::FAR_BELOW: return "FAR_BELOW";
+                case reflect_panel::Zone::REFERENCE: return "REFERENCE";
+                default:                              return "UNKNOWN";
+                }
+            };
+            QString ts = get_time_str();
+            int log_id = 0;
+            for(const auto& h : hits)
+            {
+                log << ts << "," << ++log_id << "," << zone_name(h.zone) << ","
+                    << QString::number(h.bearing_deg, 'f', 1) << ","
+                    << QString::number(h.range_m, 'f', 3) << ","
+                    << QString::number(h.width_m * 1e3, 'f', 1) << ","
+                    << h.piece_count << ","
+                    << QString::number(h.avg_piece_width_m * 1e3, 'f', 1) << ","
+                    << QString::number(h.avg_piece_gap_m * 1e3, 'f', 1) << ","
+                    << QString::number(h.rms_m * 1e3, 'f', 1) << ","
+                    << QString::number(h.straight_ratio, 'f', 3) << ","
+                    << h.num_pts << "\n";
+            }
+        }
+    }
+
+    // find_reflector 버튼이 순환할 최근 검출 목록 갱신
+    last_reflect_hits = hits;
+}
+
+// raw 스캔의 실제 스윕 형태 그대로 부채꼴(라이다 원점 -> 각 각도별 히트점) 메쉬로 렌더.
+// PCA로 크기/모양을 임의로 정하는 사각 평면 대신, 원점+실측 아크 포인트를 삼각팬으로 이어
+// "라이다에서 시작하는 호 모양"을 그대로 표현 — 별도 피팅 없이도 이미 평면(2D 라이다는
+// 로컬 프레임에서 항상 z=0)이라 삼각팬 자체가 자동으로 평평하게 나온다.
+void MainWindow::plot_scan_plane()
+{
+    const auto& lidar_name = config.get_lidar_type();
+    auto& pt_color = config.get_lidar_point_cloud_color();
+
+    for(int idx = 0; idx < config.get_lidar_sensor_num(); ++idx)
+    {
+        std::string name = "scan_plane_" + std::to_string(idx);
+
+        if(!ui->ckb_scan_plane->isChecked() || lidar_name[idx] != "sick")
+        {
+            viewer->removeShape(name);
+            continue;
+        }
+
+        RAW_PT_XYZR scan = lidar.get_cur_scan(idx);
+        if(scan.pt.size() < 2)
+        {
+            continue;
+        }
+
+        Eigen::Matrix4d cur_tf = config.get_lidar_calib_tf(idx);
+        Eigen::Vector3d origin = cur_tf.block(0,3,3,1);
+
+        vtkSmartPointer<vtkPoints> points = vtkSmartPointer<vtkPoints>::New();
+        points->InsertNextPoint(origin.x(), origin.y(), origin.z()); // 0번: 부채꼴 꼭짓점(라이다 위치)
+        for(const auto& p : scan.pt)
+        {
+            Eigen::Vector3d local(p.x, p.y, 0.0);
+            Eigen::Vector3d world = cur_tf.block(0,0,3,3) * local + cur_tf.block(0,3,3,1);
+            points->InsertNextPoint(world.x(), world.y(), world.z());
+        }
+
+        vtkSmartPointer<vtkCellArray> triangles = vtkSmartPointer<vtkCellArray>::New();
+        vtkIdType n = points->GetNumberOfPoints();
+        for(vtkIdType i = 1; i + 1 < n; ++i)
+        {
+            vtkSmartPointer<vtkTriangle> tri = vtkSmartPointer<vtkTriangle>::New();
+            tri->GetPointIds()->SetId(0, 0);
+            tri->GetPointIds()->SetId(1, i);
+            tri->GetPointIds()->SetId(2, i + 1);
+            triangles->InsertNextCell(tri);
+        }
+
+        vtkSmartPointer<vtkPolyData> polydata = vtkSmartPointer<vtkPolyData>::New();
+        polydata->SetPoints(points);
+        polydata->SetPolys(triangles);
+
+        viewer->removeShape(name);
+        viewer->addModelFromPolyData(polydata, name);
+        viewer->setShapeRenderingProperties(pcl::visualization::PCL_VISUALIZER_COLOR,
+            pt_color[idx][0] / 255.0, pt_color[idx][1] / 255.0, pt_color[idx][2] / 255.0, name);
+        viewer->setShapeRenderingProperties(pcl::visualization::PCL_VISUALIZER_OPACITY, 0.35, name);
+    }
+}
+
+// 캘리브레이션 프로그램이니 roll/pitch를 눈으로 바로 보이게 — 단, config의 TF_OFFSET(로컬
+// 설정값, 실측과 무관하게 그냥 저장된 숫자)이 아니라 reflect_panel의 실측 검출 결과(글로벌/
+// 물리적 실측값)를 기준으로 그린다. 검출된 히트마다 기포 하나: 각도=베어링(0도=정면=위쪽,
+// +=좌측, -=우측), 반경=구간 심각도(CENTER=중심, ABOVE/BELOW=중간, FAR_*=외곽).
+// 여러 스테이션이 동시에 잡히면 그만큼 여러 기포가 나타난다.
+void MainWindow::plot_level_gauge()
+{
+    // reflect_panel 체크박스가 꺼지면 같은 반사 항목인 lb_pattern_legend처럼 아예 안 보이게
+    // (사용자 확인, 08-19) — 켜져 있는데 아직 검출이 없는 경우와는 구분해서 그 경우엔
+    // 회색 N/A로 "찾는 중"임을 계속 보여준다.
+    if(!ui->ckb_reflect_panel->isChecked())
+    {
+        ui->lb_level_gauge->clear();
+        return;
+    }
+
+    const int SIZE = 140;
+    const double CX = SIZE / 2.0;
+    const double CY = 58.0;      // 하단에 판독값 표시할 여백을 남기려고 중심을 살짝 위로
+    const double OUTER_R = 48.0; // 빨강 존 경계
+    const double MID_R = 30.0;   // 노랑 존 경계
+    const double INNER_R = 15.0; // 초록 목표존 경계
+
+    QPixmap pixmap(SIZE, SIZE);
+    pixmap.fill(Qt::white);
+
+    if(last_reflect_hits.empty())
+    {
+        QPainter gray_painter(&pixmap);
+        gray_painter.setRenderHint(QPainter::Antialiasing);
+        gray_painter.setPen(QPen(QColor(190, 190, 190), 1.5));
+        gray_painter.setBrush(QColor(230, 230, 230));
+        gray_painter.drawEllipse(QPointF(CX, CY), OUTER_R, OUTER_R);
+        gray_painter.setPen(QColor(150, 150, 150));
+        gray_painter.drawText(QRect(0, (int)(CY - 8), SIZE, 16), Qt::AlignCenter, "N/A");
+        gray_painter.drawText(QRect(0, (int)(CY + OUTER_R) + 6, SIZE, 18), Qt::AlignCenter, "no target");
+        ui->lb_level_gauge->setPixmap(pixmap);
+        return;
+    }
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+
+    // 3단 타겟존 (채움 먼저, 큰 원부터 -> 작은 원이 겹쳐 그려짐)
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(248, 205, 205));   // 빨강존
+    painter.drawEllipse(QPointF(CX, CY), OUTER_R, OUTER_R);
+    painter.setBrush(QColor(250, 235, 190));   // 노랑존
+    painter.drawEllipse(QPointF(CX, CY), MID_R, MID_R);
+    painter.setBrush(QColor(200, 235, 200));   // 초록 목표존
+    painter.drawEllipse(QPointF(CX, CY), INNER_R, INNER_R);
+
+    // 존 경계선 + 외곽선
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(QColor(140, 140, 140), 1));
+    painter.drawEllipse(QPointF(CX, CY), MID_R, MID_R);
+    painter.drawEllipse(QPointF(CX, CY), INNER_R, INNER_R);
+    painter.setPen(QPen(Qt::black, 1.5));
+    painter.drawEllipse(QPointF(CX, CY), OUTER_R, OUTER_R);
+
+    // 십자선 (얇게, 존 색 위에 은은하게)
+    painter.setPen(QPen(QColor(200, 200, 200), 1));
+    painter.drawLine(QPointF(CX - OUTER_R, CY), QPointF(CX + OUTER_R, CY));
+    painter.drawLine(QPointF(CX, CY - OUTER_R), QPointF(CX, CY + OUTER_R));
+
+    int n_shown = 0;
+    for(const auto& h : last_reflect_hits)
+    {
+        double radius;
+        switch(h.zone)
+        {
+        case reflect_panel::Zone::CENTER:    radius = 0.0;              break;
+        case reflect_panel::Zone::ABOVE:
+        case reflect_panel::Zone::BELOW:     radius = MID_R * 0.7;      break;
+        case reflect_panel::Zone::FAR_ABOVE:
+        case reflect_panel::Zone::FAR_BELOW: radius = OUTER_R * 0.85;   break;
+        default: continue; // REFERENCE/UNKNOWN — 틸트 신호 아님, 게이지에 표시 안 함
+        }
+
+        double bearing_rad = h.bearing_deg * D2R;
+        double dx = -radius * std::sin(bearing_rad);
+        double dy = -radius * std::cos(bearing_rad);
+
+        int r, g, b;
+        zone_color(h.zone, r, g, b);
+        QColor bubble_color(r, g, b);
+
+        double bubble_r = 9.0;
+        painter.setPen(QPen(bubble_color.darker(130), 1.5));
+        painter.setBrush(bubble_color);
+        painter.drawEllipse(QPointF(CX + dx, CY + dy), bubble_r, bubble_r);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(255, 255, 255, 140));
+        painter.drawEllipse(QPointF(CX + dx - bubble_r * 0.35, CY + dy - bubble_r * 0.35), bubble_r * 0.4, bubble_r * 0.4);
+        ++n_shown;
+    }
+
+    painter.setPen(Qt::black);
+    QFont f = painter.font();
+    f.setPointSize(9);
+    painter.setFont(f);
+    painter.drawText(QRect(0, (int)(CY + OUTER_R) + 6, SIZE, 18), Qt::AlignCenter,
+                      QString("reflect: %1 target(s)").arg(n_shown));
+
+    ui->lb_level_gauge->setPixmap(pixmap);
+}
+
+// config.json에 정의된 존 패턴을 실제 물리 배치(위->아래)와 폭 비율 그대로 막대로 그려서
+// 사용자가 생각하는 패턴과 다른지 그림으로 바로 대조 확인 가능하게 (사용자 요청, 08-19)
+void MainWindow::plot_pattern_legend()
+{
+    if(!ui->ckb_reflect_panel->isChecked())
+    {
+        ui->lb_pattern_legend->clear();
+        return;
+    }
+
+    // gap_mm > 0: config에 실측 조각 간격이 있는 존(ABOVE/BELOW) — 간격도 비율대로 그림.
+    // gap_mm == 0: 간격 값이 따로 없는 존(FAR_BELOW 등) — 조각 구분용 고정 픽셀만 사용.
+    struct Row { reflect_panel::Zone zone; QString name; double piece_mm; int count; double gap_mm; };
+    std::vector<Row> rows = {
+        {reflect_panel::Zone::FAR_ABOVE, "FAR_ABOVE", config.get_reflect_far_above_width_m() * 1e3, 1, 0.0},
+        {reflect_panel::Zone::ABOVE,     "ABOVE",     config.get_reflect_above_width_m() * 1e3,
+                                          config.get_reflect_above_count(), config.get_reflect_above_gap_m() * 1e3},
+        {reflect_panel::Zone::CENTER,    "CENTER",    config.get_reflect_center_width_m() * 1e3, 1, 0.0},
+        {reflect_panel::Zone::BELOW,     "BELOW",     config.get_reflect_below_width_m() * 1e3,
+                                          config.get_reflect_below_count(), config.get_reflect_below_gap_m() * 1e3},
+        {reflect_panel::Zone::FAR_BELOW, "FAR_BELOW", config.get_reflect_far_below_width_m() * 1e3,
+                                          config.get_reflect_far_below_count(), 0.0},
+    };
+
+    const int W = 320;
+    const int ROW_H = 26;
+    const int TITLE_H = 20;
+    const int H = TITLE_H + (int)rows.size() * ROW_H;
+    const int LABEL_X = 4;
+    const int LABEL_W = 80;   // 존 이름(우측 정렬) — FAR_ABOVE/FAR_BELOW 9자 기준
+    const int BAR_X = LABEL_X + LABEL_W + 4;
+    const int BAR_MAX_PX = 100;
+    const double BAR_GAP_PX = 3.0; // gap_mm이 없는 존(FAR_BELOW)의 조각 구분용 고정 간격
+
+    double max_mm = 1.0;
+    for(const auto& row : rows)
+    {
+        double span_mm = row.piece_mm * row.count + std::max(row.gap_mm, 0.0) * (row.count - 1);
+        max_mm = std::max(max_mm, span_mm);
+    }
+    double px_per_mm = BAR_MAX_PX / max_mm;
+
+    QPixmap pixmap(W, H);
+    pixmap.fill(Qt::white);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+
+    QFont f = painter.font();
+    f.setPointSize(8);
+    painter.setFont(f);
+    painter.setPen(Qt::black);
+    painter.drawText(QRect(LABEL_X, 0, W - LABEL_X * 2, TITLE_H), Qt::AlignLeft | Qt::AlignVCenter,
+                      "설정된 패턴 (config.json, 위→아래)");
+
+    int y = TITLE_H;
+    for(const auto& row : rows)
+    {
+        int r, g, b;
+        zone_color(row.zone, r, g, b);
+        painter.setPen(QPen(QColor(r, g, b).darker(130), 1));
+        painter.setBrush(QColor(r, g, b));
+
+        int bar_h = 14;
+        int bar_y = y + (ROW_H - bar_h) / 2;
+        double piece_px = row.piece_mm * px_per_mm;
+        double advance_px = piece_px + ((row.gap_mm > 0.0) ? row.gap_mm * px_per_mm : BAR_GAP_PX);
+        double bx = BAR_X;
+        for(int i = 0; i < row.count; ++i)
+        {
+            painter.drawRect(QRectF(bx, bar_y, piece_px, bar_h));
+            bx += advance_px;
+        }
+        double bar_end_x = bx - advance_px + piece_px; // 마지막 조각의 오른쪽 끝
+
+        painter.setPen(Qt::black);
+        painter.drawText(QRect(LABEL_X, y, LABEL_W, ROW_H), Qt::AlignRight | Qt::AlignVCenter, row.name);
+
+        QString spec;
+        if(row.count > 1 && row.gap_mm > 0.0)
+            spec = QString("%1mm x%2 (간격%3mm)").arg(row.piece_mm, 0, 'f', 0).arg(row.count).arg(row.gap_mm, 0, 'f', 0);
+        else if(row.count > 1)
+            spec = QString("%1mm x%2").arg(row.piece_mm, 0, 'f', 0).arg(row.count);
+        else
+            spec = QString("%1mm").arg(row.piece_mm, 0, 'f', 0);
+        painter.drawText(QRect((int)bar_end_x + 4, y, W - (int)bar_end_x - 8, ROW_H), Qt::AlignLeft | Qt::AlignVCenter, spec);
+
+        y += ROW_H;
+    }
+
+    ui->lb_pattern_legend->setPixmap(pixmap);
+}
+
 void MainWindow::plot_loop()
 {
     plot_timer.stop();
@@ -1464,6 +2482,10 @@ void MainWindow::plot_loop()
     lidar_align();
     lidar_matching();
     map_check();
+    reflect_panel_check();
+    plot_scan_plane();
+    plot_level_gauge();
+    plot_pattern_legend();
 
     ui->qvtkWidget->renderWindow()->Render();
 
