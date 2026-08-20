@@ -1777,6 +1777,7 @@ static void clear_reflect_markers(boost::shared_ptr<pcl::visualization::PCLVisua
         viewer->removeShape("reflect_marker_" + std::to_string(i));
         viewer->removeShape("reflect_link_" + std::to_string(i));
         viewer->removeText3D("reflect_label_" + std::to_string(i));
+        viewer->removeText3D("reflect_link_dist_" + std::to_string(i));
     }
     viewer->removeShape("reflect_lidar_status");
     viewer->removeShape("reflect_pitch_arrow");
@@ -2019,6 +2020,15 @@ void MainWindow::reflect_panel_check()
             std::string link_name = "reflect_link_" + std::to_string(marker_idx);
             pcl::PointXYZ origin_pt((float)lidar_origin_world.x(), (float)lidar_origin_world.y(), (float)lidar_origin_world.z());
             viewer->addLine(origin_pt, center, r / 255.0, g / 255.0, b / 255.0, link_name);
+
+            // 연결선 중간에 라이다 실측 거리 표기 — 선과 같은 존 색으로 어느 선의 거리인지 구분
+            // (사용자 요청, 08-20). 살짝 위로 띄워 선과 안 겹치게.
+            Eigen::Vector3d mid = (lidar_origin_world + centroid_world) * 0.5;
+            pcl::PointXYZ dist_pos((float)mid.x(), (float)mid.y(), (float)(mid.z() + 0.06));
+            std::string dist_name = "reflect_link_dist_" + std::to_string(marker_idx);
+            QString dist_text = QString("%1m").arg(h.range_m, 0, 'f', 2);
+            viewer->addText3D(dist_text.toStdString(), dist_pos, 0.07,
+                              r / 255.0, g / 255.0, b / 255.0, dist_name);
         }
         ++marker_idx;
     }
