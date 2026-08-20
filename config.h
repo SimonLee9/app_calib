@@ -51,6 +51,7 @@ public:
     const std::vector<std::string>& get_lidar_type(void);
     const std::string& get_lidar_host_ip(void);
     const std::vector<std::string>& get_lidar_ip();
+    const std::string& get_robot_model(void); // slamnav2 자동 로드된 모델명 (미로드 시 빈 문자열)
 
     void cal_lidar_calib_tf(int idx);
     void cal_lidar_calib_tf_all();
@@ -65,6 +66,25 @@ public:
     // 코너 캘리브 기준 위치 (지그 정치 시 로봇 원점 기준 전방벽 x / 측면벽 y, 부호 포함, 0.0=미설정)
     double get_calib_corner_wall_x();
     double get_calib_corner_wall_y();
+
+    // 반사테이프 패널 roll/pitch 레벨링 (reflect_panel.h)
+    double get_reflect_intensity_threshold();
+    double get_reflect_cluster_gap_m();
+    int    get_reflect_min_points();
+    double get_reflect_max_width_ratio();
+    double get_reflect_center_width_m();
+    double get_reflect_below_width_m();
+    int    get_reflect_below_count();
+    double get_reflect_below_gap_m();
+    double get_reflect_above_width_m();
+    int    get_reflect_above_count();
+    double get_reflect_above_gap_m();
+    double get_reflect_group_gap_m();
+    double get_reflect_reference_width_m();
+    double get_reflect_reference_healthy_min();
+    double get_reflect_far_above_width_m();
+    int    get_reflect_far_below_count();
+    double get_reflect_far_below_width_m();
 
     const std::vector<std::array<std::uint8_t, 3>>& get_lidar_point_cloud_color();
 
@@ -112,6 +132,9 @@ private:
     void memory_reserve(void);
     void cal_lidar_calib_tf_nolock(int idx);
     void cal_cam_calib_tf_nolock(int idx);
+    // slamnav2 실배포 config(~/slamnav2/config)에서 이 로봇의 실제 라이다 IP/TF를 읽어와
+    // 위에서 파싱한 app_calib 자체 값 위에 덮어씀 (없으면 조용히 스킵)
+    void load_slamnav2_lidar_config(void);
 
 private:
     QString config_path;
@@ -141,6 +164,7 @@ private:
     std::vector<std::string> LIDAR_TYPE;
     std::vector<std::string> LIDAR_IP_ADDRESS;
     std::string SICK_LIDAR_HOST_IP;
+    std::string ROBOT_MODEL; // slamnav2 common.json에서 자동 로드 (없으면 빈 문자열 유지)
 
     double SICK_LIDAR_MIN_RANGE;
     double SICK_LIDAR_MAX_RANGE;
@@ -151,6 +175,30 @@ private:
 
     double CALIB_CORNER_WALL_X_M = 0.0;
     double CALIB_CORNER_WALL_Y_M = 0.0;
+
+    double REFLECT_INTENSITY_THRESHOLD = 0.90;
+    double REFLECT_CLUSTER_GAP_M = 0.025; // ABOVE 조각 간격(40mm)보다 작아야 함, 08-19
+    int    REFLECT_MIN_POINTS = 3;
+    double REFLECT_MAX_WIDTH_RATIO = 1.6;
+    double REFLECT_CENTER_WIDTH_M = 0.200;
+    // ABOVE/BELOW: 조각 폭이 둘 다 같아(60mm) 개수+조각 간격으로 구분 (08-19 재정의)
+    double REFLECT_BELOW_WIDTH_M = 0.020;
+    int    REFLECT_BELOW_COUNT = 2;
+    double REFLECT_BELOW_GAP_M = 0.080;
+    double REFLECT_ABOVE_WIDTH_M = 0.010;
+    int    REFLECT_ABOVE_COUNT = 3;
+    double REFLECT_ABOVE_GAP_M = 0.040;
+    // 낱장 스트립 간 간격이 이 값 이하면 "같은 세트"로 묶어 ABOVE/BELOW/FAR_BELOW 판정
+    // (cluster_gap_m 보다 크게: 낱장은 분리하되 세트로는 묶여야 함)
+    double REFLECT_GROUP_GAP_M = 0.15;
+    // 자가진단 기준 패치(공인 반사율): 폭으로 식별(기존 2x 사다리 연장) + 최소 건전 반사율
+    double REFLECT_REFERENCE_WIDTH_M = 0.480;
+    double REFLECT_REFERENCE_HEALTHY_MIN = 0.90;
+    // FAR_ABOVE=단일 조각 폭 매칭, FAR_BELOW=조각 개수+폭 매칭 (지그 설계 확정 전이라
+    // 자주 바뀔 수 있어 config화, 08-06 재정의)
+    double REFLECT_FAR_ABOVE_WIDTH_M = 0.040;
+    int    REFLECT_FAR_BELOW_COUNT = 2;
+    double REFLECT_FAR_BELOW_WIDTH_M = 0.020;
 
     // camera
     int cam_sensor_num = 0;

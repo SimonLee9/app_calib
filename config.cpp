@@ -245,6 +245,81 @@ void CONFIG::load_config(void)
             }
             printf(COLOR_WHITE "[CONFIG] CALIB_CORNER_WALL_X_M %lf, Y_M %lf\n" COLOR_WHITE,
                    CALIB_CORNER_WALL_X_M, CALIB_CORNER_WALL_Y_M);
+
+            // 키 없으면(구버전 config) in-class 기본값 유지 — 조용히 0 되는 회귀 방지
+            if(obj_unit.contains("REFLECT_INTENSITY_THRESHOLD"))
+            {
+                REFLECT_INTENSITY_THRESHOLD = obj_unit["REFLECT_INTENSITY_THRESHOLD"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_CLUSTER_GAP_M"))
+            {
+                REFLECT_CLUSTER_GAP_M = obj_unit["REFLECT_CLUSTER_GAP_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_MIN_POINTS"))
+            {
+                REFLECT_MIN_POINTS = obj_unit["REFLECT_MIN_POINTS"].toString().toInt();
+            }
+            if(obj_unit.contains("REFLECT_MAX_WIDTH_RATIO"))
+            {
+                REFLECT_MAX_WIDTH_RATIO = obj_unit["REFLECT_MAX_WIDTH_RATIO"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_CENTER_WIDTH_M"))
+            {
+                REFLECT_CENTER_WIDTH_M = obj_unit["REFLECT_CENTER_WIDTH_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_BELOW_WIDTH_M"))
+            {
+                REFLECT_BELOW_WIDTH_M = obj_unit["REFLECT_BELOW_WIDTH_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_BELOW_COUNT"))
+            {
+                REFLECT_BELOW_COUNT = obj_unit["REFLECT_BELOW_COUNT"].toString().toInt();
+            }
+            if(obj_unit.contains("REFLECT_BELOW_GAP_M"))
+            {
+                REFLECT_BELOW_GAP_M = obj_unit["REFLECT_BELOW_GAP_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_ABOVE_WIDTH_M"))
+            {
+                REFLECT_ABOVE_WIDTH_M = obj_unit["REFLECT_ABOVE_WIDTH_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_ABOVE_COUNT"))
+            {
+                REFLECT_ABOVE_COUNT = obj_unit["REFLECT_ABOVE_COUNT"].toString().toInt();
+            }
+            if(obj_unit.contains("REFLECT_ABOVE_GAP_M"))
+            {
+                REFLECT_ABOVE_GAP_M = obj_unit["REFLECT_ABOVE_GAP_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_GROUP_GAP_M"))
+            {
+                REFLECT_GROUP_GAP_M = obj_unit["REFLECT_GROUP_GAP_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_REFERENCE_WIDTH_M"))
+            {
+                REFLECT_REFERENCE_WIDTH_M = obj_unit["REFLECT_REFERENCE_WIDTH_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_REFERENCE_HEALTHY_MIN"))
+            {
+                REFLECT_REFERENCE_HEALTHY_MIN = obj_unit["REFLECT_REFERENCE_HEALTHY_MIN"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_FAR_ABOVE_WIDTH_M"))
+            {
+                REFLECT_FAR_ABOVE_WIDTH_M = obj_unit["REFLECT_FAR_ABOVE_WIDTH_M"].toString().toDouble();
+            }
+            if(obj_unit.contains("REFLECT_FAR_BELOW_COUNT"))
+            {
+                REFLECT_FAR_BELOW_COUNT = obj_unit["REFLECT_FAR_BELOW_COUNT"].toString().toInt();
+            }
+            if(obj_unit.contains("REFLECT_FAR_BELOW_WIDTH_M"))
+            {
+                REFLECT_FAR_BELOW_WIDTH_M = obj_unit["REFLECT_FAR_BELOW_WIDTH_M"].toString().toDouble();
+            }
+            printf(COLOR_WHITE "[CONFIG] REFLECT thr=%.2f gap=%.3fm min_pts=%d ratio=%.2f center=%.3fm group_gap=%.3fm ref_width=%.3fm ref_healthy_min=%.2f far_above_w=%.3fm far_below_n=%d far_below_w=%.3fm above_w=%.3fm above_n=%d above_gap=%.3fm below_w=%.3fm below_n=%d below_gap=%.3fm\n" COLOR_WHITE,
+                   REFLECT_INTENSITY_THRESHOLD, REFLECT_CLUSTER_GAP_M, REFLECT_MIN_POINTS, REFLECT_MAX_WIDTH_RATIO,
+                   REFLECT_CENTER_WIDTH_M, REFLECT_GROUP_GAP_M,
+                   REFLECT_REFERENCE_WIDTH_M, REFLECT_REFERENCE_HEALTHY_MIN, REFLECT_FAR_ABOVE_WIDTH_M, REFLECT_FAR_BELOW_COUNT, REFLECT_FAR_BELOW_WIDTH_M,
+                   REFLECT_ABOVE_WIDTH_M, REFLECT_ABOVE_COUNT, REFLECT_ABOVE_GAP_M, REFLECT_BELOW_WIDTH_M, REFLECT_BELOW_COUNT, REFLECT_BELOW_GAP_M);
         }
     }
 
@@ -401,9 +476,68 @@ void CONFIG::load_config(void)
         cam_sensor_num = (int)CAM_TYPE.size();
     }
 
+    load_slamnav2_lidar_config();
+
     config_is_load = true;
     config_file.close();
     printf(COLOR_WHITE "[CONFIG] %s, load successed\n" COLOR_WHITE, config_path.toLocal8Bit().data());
+}
+
+// slamnav2 실배포 config에서 이 로봇의 실제 라이다 IP/TF를 가져와 app_calib 자체 값 위에 덮어씀
+// (로봇마다 수동으로 TF를 복사/동기화할 필요 없애기 위함, 08-06 사용자 요청).
+// common.json의 ROBOT_MODEL로 모델 폴더를 찾고, 그 config.json의 lidar_2d_config[]를 읽는다.
+// slamnav2 미설치 dev 머신 등에서는 파일이 없으니 조용히 스킵 — app_calib 자체 config.json 값 유지.
+void CONFIG::load_slamnav2_lidar_config(void)
+{
+    QString common_path = QDir::homePath() + "/slamnav2/config/common.json";
+    QFile common_file(common_path);
+    if(!common_file.exists() || !common_file.open(QIODevice::ReadOnly))
+    {
+        printf(COLOR_WHITE "[CONFIG] slamnav2 common.json not found (%s) - app_calib 자체 라이다 설정 유지\n" COLOR_WHITE,
+               common_path.toLocal8Bit().data());
+        return;
+    }
+    QJsonDocument common_doc = QJsonDocument::fromJson(common_file.readAll());
+    common_file.close();
+
+    QString robot_model = common_doc.object()["ROBOT_MODEL"].toString();
+    if(robot_model.isEmpty())
+    {
+        printf(COLOR_YELLOW "[CONFIG] slamnav2 common.json has no ROBOT_MODEL - skip\n" COLOR_WHITE);
+        return;
+    }
+    ROBOT_MODEL = robot_model.toStdString(); // 상태바 표시용 (08-19)
+
+    QString model_config_path = QDir::homePath() + "/slamnav2/config/" + robot_model + "/config.json";
+    QFile model_file(model_config_path);
+    if(!model_file.exists() || !model_file.open(QIODevice::ReadOnly))
+    {
+        printf(COLOR_YELLOW "[CONFIG] slamnav2 model config not found (%s) - skip\n" COLOR_WHITE,
+               model_config_path.toLocal8Bit().data());
+        return;
+    }
+    QJsonDocument model_doc = QJsonDocument::fromJson(model_file.readAll());
+    model_file.close();
+
+    QJsonArray lidar_2d_array = model_doc.object()["lidar_2d_config"].toArray();
+    int n = std::min((int)lidar_2d_array.size(), lidar_sensor_num);
+    for(int idx = 0; idx < n; ++idx)
+    {
+        QJsonObject entry = lidar_2d_array[idx].toObject();
+        QString ip = entry["IP"].toString();
+        QString tf_str = entry["TF"].toString();
+
+        if(!ip.isEmpty())
+        {
+            LIDAR_IP_ADDRESS[idx] = ip.toStdString();
+        }
+        if(!tf_str.isEmpty())
+        {
+            TF_ROBOT_TO_LDIAR[idx] = string_to_TF(tf_str);
+        }
+        printf(COLOR_WHITE "[CONFIG] slamnav2(%s) lidar_2d_config[%d] IP=%s TF=%s -> 적용됨\n" COLOR_WHITE,
+               robot_model.toLocal8Bit().data(), idx, ip.toLocal8Bit().data(), tf_str.toLocal8Bit().data());
+    }
 }
 
 
@@ -670,6 +804,11 @@ const std::vector<std::string>& CONFIG::get_lidar_ip()
     return LIDAR_IP_ADDRESS;
 }
 
+const std::string& CONFIG::get_robot_model()
+{
+    return ROBOT_MODEL;
+}
+
 const double CONFIG::get_sick_lidar_min_range()
 {
     return SICK_LIDAR_MIN_RANGE;
@@ -708,6 +847,91 @@ double CONFIG::get_calib_corner_wall_x()
 double CONFIG::get_calib_corner_wall_y()
 {
     return CALIB_CORNER_WALL_Y_M;
+}
+
+double CONFIG::get_reflect_intensity_threshold()
+{
+    return REFLECT_INTENSITY_THRESHOLD;
+}
+
+double CONFIG::get_reflect_cluster_gap_m()
+{
+    return REFLECT_CLUSTER_GAP_M;
+}
+
+int CONFIG::get_reflect_min_points()
+{
+    return REFLECT_MIN_POINTS;
+}
+
+double CONFIG::get_reflect_max_width_ratio()
+{
+    return REFLECT_MAX_WIDTH_RATIO;
+}
+
+double CONFIG::get_reflect_center_width_m()
+{
+    return REFLECT_CENTER_WIDTH_M;
+}
+
+double CONFIG::get_reflect_below_width_m()
+{
+    return REFLECT_BELOW_WIDTH_M;
+}
+
+int CONFIG::get_reflect_below_count()
+{
+    return REFLECT_BELOW_COUNT;
+}
+
+double CONFIG::get_reflect_below_gap_m()
+{
+    return REFLECT_BELOW_GAP_M;
+}
+
+double CONFIG::get_reflect_above_width_m()
+{
+    return REFLECT_ABOVE_WIDTH_M;
+}
+
+int CONFIG::get_reflect_above_count()
+{
+    return REFLECT_ABOVE_COUNT;
+}
+
+double CONFIG::get_reflect_above_gap_m()
+{
+    return REFLECT_ABOVE_GAP_M;
+}
+
+double CONFIG::get_reflect_group_gap_m()
+{
+    return REFLECT_GROUP_GAP_M;
+}
+
+double CONFIG::get_reflect_reference_width_m()
+{
+    return REFLECT_REFERENCE_WIDTH_M;
+}
+
+double CONFIG::get_reflect_reference_healthy_min()
+{
+    return REFLECT_REFERENCE_HEALTHY_MIN;
+}
+
+double CONFIG::get_reflect_far_above_width_m()
+{
+    return REFLECT_FAR_ABOVE_WIDTH_M;
+}
+
+int CONFIG::get_reflect_far_below_count()
+{
+    return REFLECT_FAR_BELOW_COUNT;
+}
+
+double CONFIG::get_reflect_far_below_width_m()
+{
+    return REFLECT_FAR_BELOW_WIDTH_M;
 }
 
 const std::vector<std::array<std::uint8_t,3>>& CONFIG::get_lidar_point_cloud_color()
