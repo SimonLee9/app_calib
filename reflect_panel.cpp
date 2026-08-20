@@ -113,11 +113,14 @@ std::vector<PanelHit> detect(const RAW_PT_XYZR& scan, const Params& prm)
         return std::abs(std::log(measured_m / expected_m)) <= std::log(prm.max_width_ratio);
     };
 
-    // 그룹(g)이 "조각 개수 count, 조각 폭 piece_width_m, 조각 사이(중심-중심) 간격
-    // piece_width_m+gap_m" 패턴에 맞는지 검사. ABOVE/BELOW/FAR_BELOW가 모두 이 형태.
+    // 그룹(g)이 "조각 개수 count, 조각 폭 piece_width_m, 조각 사이 빈 간격 gap_m" 패턴에
+    // 맞는지 검사. ABOVE/BELOW/FAR_BELOW가 모두 이 형태.
     // 폭은 개별 조각이 아니라 "조각 평균"으로 검사 — 개별 조각 폭은 점 2~3개 차이로 크게
-    // 출렁여(실측 25~50mm) 조각 하나 때문에 프레임마다 판정이 널뛰던 것을 평균으로 상쇄
-    // (5프레임 중 1프레임 탈락 관측, 08-19). 개수+간격 조건이 남아 있어 오인식 위험은 미미.
+    // 출렁여(실측 25~50mm) 조각 하나 때문에 프레임마다 판정이 널뛰던 것을 평균으로 상쇄.
+    // 간격은 중심간격이 아니라 "모서리간격"(중심간격 - 양쪽 실측 반폭)으로 검사(08-20):
+    // 연속된 단일판이 반사강도 순간 저하로 가운데가 끊기면 2조각+중심간격이 우연히 세트
+    // 규격에 걸릴 수 있는데, 그 "간격"은 점 몇 개 빠진 좁은 구멍(13~40mm)일 뿐이라
+    // 실제 빈 공백(BELOW 80mm 등)과 모서리간격에서 확실히 갈라짐.
     auto group_matches = [&](const std::vector<size_t>& g, int count, double piece_width_m, double gap_m) -> bool
     {
         if((int)g.size() != count)
@@ -136,7 +139,8 @@ std::vector<PanelHit> detect(const RAW_PT_XYZR& scan, const Params& prm)
         for(size_t i = 1; i < g.size(); ++i)
         {
             double centroid_gap = (valid[g[i]].centroid - valid[g[i-1]].centroid).norm();
-            if(!width_matches(centroid_gap, piece_width_m + gap_m))
+            double edge_gap = centroid_gap - (valid[g[i]].width_m + valid[g[i-1]].width_m) * 0.5;
+            if(edge_gap <= 0.0 || !width_matches(edge_gap, gap_m))
             {
                 return false;
             }

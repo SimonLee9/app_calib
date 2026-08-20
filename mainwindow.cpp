@@ -1778,6 +1778,7 @@ static void clear_reflect_markers(boost::shared_ptr<pcl::visualization::PCLVisua
         viewer->removeShape("reflect_link_" + std::to_string(i));
         viewer->removeText3D("reflect_label_" + std::to_string(i));
         viewer->removeText3D("reflect_link_dist_" + std::to_string(i));
+        viewer->removeText3D("reflect_link_angle_" + std::to_string(i));
     }
     viewer->removeShape("reflect_lidar_status");
     viewer->removeShape("reflect_pitch_arrow");
@@ -2075,6 +2076,7 @@ void MainWindow::reflect_panel_check()
     bool draw_link = ui->ckb_reflect_link->isChecked();
     Eigen::Vector3d lidar_origin_world = cur_tf.block(0,3,3,1);
     std::vector<Eigen::Vector3d> tilt_pts; // 틸트 신호 존 마커 위치 — tilt_plane용
+    std::vector<std::pair<double, Eigen::Vector3d>> link_dirs; // (bearing, 단위방향) — 링크 간 각도 표시용
     int marker_idx = 0;
     for(const auto& h : hits)
     {
@@ -2128,8 +2130,34 @@ void MainWindow::reflect_panel_check()
             QString dist_text = QString("%1m").arg(h.range_m, 0, 'f', 2);
             viewer->addText3D(dist_text.toStdString(), dist_pos, 0.07,
                               r / 255.0, g / 255.0, b / 255.0, dist_name);
+
+            Eigen::Vector3d dir = centroid_world - lidar_origin_world;
+            if(dir.norm() > 1e-6)
+            {
+                link_dirs.push_back({h.bearing_deg, dir.normalized()});
+            }
         }
         ++marker_idx;
+    }
+
+    // 인접한 링크 직선 사이의 각도를 두 선의 이등분 방향에 표기 — 지그 배치 간격(예: 정면/
+    // 좌/우 ~45도)이 의도대로 됐는지 3D 뷰에서 바로 확인 (사용자 요청, 08-20)
+    if(draw_link && link_dirs.size() >= 2)
+    {
+        std::sort(link_dirs.begin(), link_dirs.end(),
+                  [](const std::pair<double, Eigen::Vector3d>& a, const std::pair<double, Eigen::Vector3d>& b)
+                  { return a.first < b.first; });
+        for(size_t i = 1; i < link_dirs.size() && (int)i < MAX_REFLECT_MARKERS; ++i)
+        {
+            double ang = link_dirs[i].first - link_dirs[i-1].first;
+            Eigen::Vector3d bis = link_dirs[i].second + link_dirs[i-1].second;
+            if(bis.norm() < 1e-6) continue; // 정반대 방향(180도) — 이등분 불능
+            Eigen::Vector3d pos = lidar_origin_world + bis.normalized() * 0.8;
+            pcl::PointXYZ ang_pos((float)pos.x(), (float)pos.y(), (float)pos.z());
+            QString ang_text = QString("%1deg").arg(ang, 0, 'f', 1);
+            viewer->addText3D(ang_text.toStdString(), ang_pos, 0.07, 0.85, 0.85, 0.85,
+                              "reflect_link_angle_" + std::to_string(i));
+        }
     }
 
     // 라이다 자기 위치에도 종합 상태 구슬 표시 — 게이지(2D)를 안 봐도 3D 뷰에서 라이다 바로
