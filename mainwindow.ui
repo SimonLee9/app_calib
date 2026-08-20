@@ -265,6 +265,13 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="ckb_reflect_smooth">
+            <property name="text">
+             <string>reflect_smooth</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QCheckBox" name="ckb_beep">
             <property name="text">
              <string>beep_guide</string>

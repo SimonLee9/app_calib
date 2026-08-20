@@ -2010,15 +2010,48 @@ void MainWindow::reflect_panel_check()
 
     // 검출된 클러스터를 흰색으로 하이라이트 (raw lidar_pts와 동일 CALIB TF 적용)
     Eigen::Matrix4d cur_tf = config.get_lidar_calib_tf(idx);
-    pcl::PointCloud<pcl::PointXYZRGB>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZRGB>);
+
+    // reflect_smooth: 표시 전용 시간 평균 — 최근 5프레임의 점들을 각도빈(0.1도)별로 평균해
+    // 가장자리 혼합픽셀 잔차(직선이 갈고리처럼 휘어 보이는 것)를 미용 처리. 검출/판정은
+    // 위에서 이미 원본으로 끝났으므로 지연 영향 없음 (사용자 요청, 08-20).
+    std::vector<Eigen::Vector2d> frame_pts;
     for(const auto& h : hits)
     {
-        for(const auto& pt2d : h.points)
+        frame_pts.insert(frame_pts.end(), h.points.begin(), h.points.end());
+    }
+    reflect_pts_hist.push_back(frame_pts);
+    while(reflect_pts_hist.size() > 5) reflect_pts_hist.pop_front();
+
+    std::vector<Eigen::Vector2d> draw_pts;
+    if(ui->ckb_reflect_smooth->isChecked())
+    {
+        std::map<int, std::pair<Eigen::Vector2d, int>> bins; // 각도빈 -> (합, 개수)
+        for(const auto& frame : reflect_pts_hist)
         {
-            Eigen::Vector3d pt_point(pt2d.x(), pt2d.y(), 0.0);
-            auto cur_point = cur_tf.block(0,0,3,3) * pt_point + cur_tf.block(0,3,3,1);
-            cloud->emplace_back((float)cur_point(0,0), (float)cur_point(1,0), (float)cur_point(2,0), 255, 255, 255);
+            for(const auto& p : frame)
+            {
+                int bin = (int)std::lround(std::atan2(p.y(), p.x()) * R2D / 0.1);
+                auto& e = bins[bin];
+                e.first += p;
+                e.second += 1;
+            }
         }
+        for(const auto& kv : bins)
+        {
+            draw_pts.push_back(kv.second.first / (double)kv.second.second);
+        }
+    }
+    else
+    {
+        draw_pts = frame_pts;
+    }
+
+    pcl::PointCloud<pcl::PointXYZRGB>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZRGB>);
+    for(const auto& pt2d : draw_pts)
+    {
+        Eigen::Vector3d pt_point(pt2d.x(), pt2d.y(), 0.0);
+        auto cur_point = cur_tf.block(0,0,3,3) * pt_point + cur_tf.block(0,3,3,1);
+        cloud->emplace_back((float)cur_point(0,0), (float)cur_point(1,0), (float)cur_point(2,0), 255, 255, 255);
     }
     if(!viewer->updatePointCloud(cloud, reflect_cloud_name))
     {

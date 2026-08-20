@@ -18,6 +18,8 @@
 #include <QFileDialog>
 #include <QInputDialog>
 
+#include <deque>
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
@@ -118,6 +120,11 @@ private:
     // 다조각으로 확인된 존이 있으면 단일조각 판정을 그 존으로 유지.
     struct RecentMulti { double bearing_deg; reflect_panel::Zone zone; int piece_count; double t; };
     std::vector<RecentMulti> recent_multi;
+
+    // reflect_smooth: 흰 반사점 표시용 시간 평균 필터 (최근 N프레임 각도빈별 평균).
+    // 가장자리 혼합픽셀 잔차(±10mm)로 점열이 직선으로 안 보이는 것의 미용 처리 —
+    // 표시 전용, 검출/판정에는 원본 사용 (사용자 요청, 08-20)
+    std::deque<std::vector<Eigen::Vector2d>> reflect_pts_hist;
 
     // 스테이션(정면/좌/우)별 존 히스테리시스: 히트가 한두 프레임 사라져도 0.6s 유지해
     // pitch/roll 화살표가 검출 노이즈에 깜빡이지 않게 (08-19)
