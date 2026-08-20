@@ -191,6 +191,13 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="ckb_scan_plane">
+            <property name="text">
+             <string>scan_plane</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QCheckBox" name="ckb_debug_info">
             <property name="text">
              <string>debug_info</string>
@@ -237,13 +244,6 @@
             </property>
             <property name="checked">
              <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QCheckBox" name="ckb_scan_plane">
-            <property name="text">
-             <string>scan_plane</string>
             </property>
            </widget>
           </item>
