@@ -36,6 +36,9 @@ public:
     bool try_get_cur_scan_by_idx(RAW_PT_XYZR& pts, int idx);
 
     RAW_PT_XYZR get_cur_scan(int idx);
+    // reflect_panel 전용: is_reflect 비트로 드롭되지 않은 별도 스캔 (반사테이프가 정확히
+    // 이 비트를 켜서 get_cur_scan()에서는 통째로 사라짐 — 08-05 실기로 확인됨)
+    RAW_PT_XYZR get_cur_reflect_scan(int idx);
 
 private:
     void memory_allocation(void);
@@ -76,6 +79,9 @@ private:
     std::vector<tbb::concurrent_queue<RAW_PT_XYZR>> cur_scan;
     std::vector<RAW_PT_XYZR> latest_scan;
     std::vector<std::unique_ptr<std::mutex>> latest_scan_mtx;
+
+    // reflect_panel 전용 (is_reflect로 드롭하지 않음). latest_scan_mtx로 함께 잠금.
+    std::vector<RAW_PT_XYZR> latest_reflect_scan;
 };
 
 

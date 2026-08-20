@@ -123,6 +123,7 @@ struct PT_XYZR
     double y = 0;
     double z = 0;
     double r = 0;
+    double intensity = 0;   // SICK getReflectivity()/255.0 (0..1). app_slamnav2 reflects[]와 동일 규약
 };
 
 struct RAW_PT_XYZR

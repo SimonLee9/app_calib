@@ -67,6 +67,7 @@ set(PROJECT_SOURCES
     cam.cpp
     charuco.cpp
     line.cpp
+    reflect_panel.cpp
 )
 
 set(PROJECT_HEADERS
@@ -82,6 +83,7 @@ set(PROJECT_HEADERS
     cam.h
     charuco.h
     line.h
+    reflect_panel.h
 )
 
 set(PROJETC_UI
@@ -112,3 +114,12 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build"
     BUILD_RPATH "$ORIGIN/../libs"
 )
+
+# 반사테이프 실기 진단용 독립 실행파일: SICK SDK만 링크(Qt/PCL/VTK 불필요)
+add_executable(probe_reflect probe_reflect.cpp)
+set_target_properties(probe_reflect PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build"
+    BUILD_RPATH "$ORIGIN/../libs"
+)
+target_link_libraries(probe_reflect PRIVATE sick_safetyscanners_base::sick_safetyscanners_base)

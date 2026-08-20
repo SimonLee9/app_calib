@@ -45,6 +45,7 @@ void LIDAR::memory_allocation()
     safety_scanner.resize(lidar_sensor_num);
     cur_scan.resize(lidar_sensor_num);
     latest_scan.resize(lidar_sensor_num);
+    latest_reflect_scan.resize(lidar_sensor_num);
     latest_scan_mtx.resize(lidar_sensor_num);
     for(int i = 0; i < lidar_sensor_num; ++i) latest_scan_mtx[i] = std::make_unique<std::mutex>();
 
@@ -125,6 +126,12 @@ RAW_PT_XYZR LIDAR::get_cur_scan(int idx)
 {
     std::lock_guard<std::mutex> lock(*latest_scan_mtx[idx]);
     return latest_scan[idx];
+}
+
+RAW_PT_XYZR LIDAR::get_cur_reflect_scan(int idx)
+{
+    std::lock_guard<std::mutex> lock(*latest_scan_mtx[idx]);
+    return latest_reflect_scan[idx];
 }
 
 
@@ -227,10 +234,19 @@ void LIDAR::sick_grab_loop(int idx)
 
         RAW_PT_XYZR cloud;
         cloud.pt.reserve(sp.size());
-
         cloud.t0 = t0;
         cloud.t1 = t1;
         cloud.t_inc = time_increment;
+
+        // reflect_panel 전용: is_reflect로 드롭하지 않은 병렬 스캔.
+        // 실기 확인(08-05, D1000 .239): 반사테이프 히트가 정확히 is_reflect 비트를 켜서
+        // 위 cloud(=get_cur_scan)에서는 통째로 사라짐 — 다른 기능(코너캘리브/ICP 등)은
+        // 기존 필터를 그대로 유지해야 하므로 별도 채널로 분리.
+        RAW_PT_XYZR reflect_cloud;
+        reflect_cloud.pt.reserve(sp.size());
+        reflect_cloud.t0 = t0;
+        reflect_cloud.t1 = t1;
+        reflect_cloud.t_inc = time_increment;
 
         for(size_t p = 0; p < sp.size(); ++p)
         {
@@ -238,11 +254,6 @@ void LIDAR::sick_grab_loop(int idx)
             bool is_glare = sp[p].getGlareBit();
             bool is_reflect = sp[p].getReflectorBit();
             bool is_contamination = (sp[p].getContaminationBit() || sp[p].getContaminationWarningBit());
-
-            if(is_infinite || is_glare || is_reflect || is_contamination)
-            {
-                continue;
-            }
 
             double deg = sp[p].getAngle();
             double dist = (double)sp[p].getDistance()*1.0e-3;
@@ -257,6 +268,22 @@ void LIDAR::sick_grab_loop(int idx)
                 continue;
             }
 
+            if(is_infinite || is_glare || is_reflect || is_contamination)
+            {
+                // is_reflect만으로 걸러진 포인트는 reflect_cloud로는 살린다 (아래)
+                if(!is_infinite && !is_glare && !is_contamination && is_reflect)
+                {
+                    PT_XYZR rpt;
+                    rpt.x = dist * std::cos(deg*D2R);
+                    rpt.y = dist * std::sin(deg*D2R);
+                    rpt.z = 0.;
+                    rpt.r = dist;
+                    rpt.intensity = (double)sp[p].getReflectivity() / 255.0;
+                    reflect_cloud.pt.push_back(rpt);
+                }
+                continue;
+            }
+
             // resize+continue 방식은 필터링된 인덱스가 (0,0,0) 유령 포인트로 남아
             // ICP/라인추출 원점 오염 → 유효 포인트만 압축 저장
             PT_XYZR pt;
@@ -265,7 +292,10 @@ void LIDAR::sick_grab_loop(int idx)
             pt.z = 0.;
             // auto_calibration edge detection (rssi 대신 dist 보관)
             pt.r = dist;
+            // 반사테이프 검출용 (app_slamnav2 sick.cpp와 동일 규약: rssi/255, is_reflect 비트와는 별개 신호)
+            pt.intensity = (double)sp[p].getReflectivity() / 255.0;
             cloud.pt.push_back(pt);
+            reflect_cloud.pt.push_back(pt);
         }
 
         cur_pts_size[idx] = (int)cloud.pt.size();
@@ -273,6 +303,7 @@ void LIDAR::sick_grab_loop(int idx)
         {
             std::lock_guard<std::mutex> lock(*latest_scan_mtx[idx]);
             latest_scan[idx] = cloud;
+            latest_reflect_scan[idx] = reflect_cloud;
         }
 
         if(cur_scan[idx].unsafe_size() > 3)
