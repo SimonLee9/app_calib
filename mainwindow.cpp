@@ -2031,9 +2031,18 @@ void MainWindow::reflect_panel_check()
             for(const auto& p : frame)
             {
                 int bin = (int)std::lround(std::atan2(p.y(), p.x()) * R2D / 0.1);
-                auto& e = bins[bin];
-                e.first += p;
-                e.second += 1;
+                auto it = bins.find(bin);
+                if(it == bins.end())
+                {
+                    // Eigen::Vector2d는 기본 생성 시 미초기화(쓰레기값) — map[key] 방식으로
+                    // 만들면 안 됨 (점이 엉뚱한 좌표로 날아가는 버그, 08-20 실기 발견)
+                    bins.emplace(bin, std::make_pair(p, 1));
+                }
+                else
+                {
+                    it->second.first += p;
+                    it->second.second += 1;
+                }
             }
         }
         for(const auto& kv : bins)
