@@ -48,6 +48,7 @@
 			"REFLECT_CLUSTER_GAP_M": "0.025",
 			"REFLECT_MIN_POINTS": "3",
 			"REFLECT_MAX_WIDTH_RATIO": "2.0",
+			"REFLECT_MAX_GAP_RATIO": "1.4",
 			"REFLECT_GROUP_GAP_M": "0.25",
 			"comment_zones": "5개 존 정의 (패널 위->아래 물리 순서, 2026-08-19 재정의). FAR_ABOVE=단일 조각 폭(m). ABOVE/BELOW=조각 폭(m)+개수+조각간격(m). CENTER=단일 조각 폭(m). FAR_BELOW=낱장 개수+조각 폭(m)",
 			"REFLECT_FAR_ABOVE_WIDTH_M": "0.040",

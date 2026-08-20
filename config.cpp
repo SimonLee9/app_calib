@@ -263,6 +263,10 @@ void CONFIG::load_config(void)
             {
                 REFLECT_MAX_WIDTH_RATIO = obj_unit["REFLECT_MAX_WIDTH_RATIO"].toString().toDouble();
             }
+            if(obj_unit.contains("REFLECT_MAX_GAP_RATIO"))
+            {
+                REFLECT_MAX_GAP_RATIO = obj_unit["REFLECT_MAX_GAP_RATIO"].toString().toDouble();
+            }
             if(obj_unit.contains("REFLECT_CENTER_WIDTH_M"))
             {
                 REFLECT_CENTER_WIDTH_M = obj_unit["REFLECT_CENTER_WIDTH_M"].toString().toDouble();
@@ -315,8 +319,8 @@ void CONFIG::load_config(void)
             {
                 REFLECT_FAR_BELOW_WIDTH_M = obj_unit["REFLECT_FAR_BELOW_WIDTH_M"].toString().toDouble();
             }
-            printf(COLOR_WHITE "[CONFIG] REFLECT thr=%.2f gap=%.3fm min_pts=%d ratio=%.2f center=%.3fm group_gap=%.3fm ref_width=%.3fm ref_healthy_min=%.2f far_above_w=%.3fm far_below_n=%d far_below_w=%.3fm above_w=%.3fm above_n=%d above_gap=%.3fm below_w=%.3fm below_n=%d below_gap=%.3fm\n" COLOR_WHITE,
-                   REFLECT_INTENSITY_THRESHOLD, REFLECT_CLUSTER_GAP_M, REFLECT_MIN_POINTS, REFLECT_MAX_WIDTH_RATIO,
+            printf(COLOR_WHITE "[CONFIG] REFLECT thr=%.2f gap=%.3fm min_pts=%d ratio=%.2f gap_ratio=%.2f center=%.3fm group_gap=%.3fm ref_width=%.3fm ref_healthy_min=%.2f far_above_w=%.3fm far_below_n=%d far_below_w=%.3fm above_w=%.3fm above_n=%d above_gap=%.3fm below_w=%.3fm below_n=%d below_gap=%.3fm\n" COLOR_WHITE,
+                   REFLECT_INTENSITY_THRESHOLD, REFLECT_CLUSTER_GAP_M, REFLECT_MIN_POINTS, REFLECT_MAX_WIDTH_RATIO, REFLECT_MAX_GAP_RATIO,
                    REFLECT_CENTER_WIDTH_M, REFLECT_GROUP_GAP_M,
                    REFLECT_REFERENCE_WIDTH_M, REFLECT_REFERENCE_HEALTHY_MIN, REFLECT_FAR_ABOVE_WIDTH_M, REFLECT_FAR_BELOW_COUNT, REFLECT_FAR_BELOW_WIDTH_M,
                    REFLECT_ABOVE_WIDTH_M, REFLECT_ABOVE_COUNT, REFLECT_ABOVE_GAP_M, REFLECT_BELOW_WIDTH_M, REFLECT_BELOW_COUNT, REFLECT_BELOW_GAP_M);
@@ -867,6 +871,11 @@ int CONFIG::get_reflect_min_points()
 double CONFIG::get_reflect_max_width_ratio()
 {
     return REFLECT_MAX_WIDTH_RATIO;
+}
+
+double CONFIG::get_reflect_max_gap_ratio()
+{
+    return REFLECT_MAX_GAP_RATIO;
 }
 
 double CONFIG::get_reflect_center_width_m()

@@ -1831,6 +1831,7 @@ void MainWindow::reflect_panel_check()
     prm.cluster_gap_m = config.get_reflect_cluster_gap_m();
     prm.min_points = config.get_reflect_min_points();
     prm.max_width_ratio = config.get_reflect_max_width_ratio();
+    prm.max_gap_ratio = config.get_reflect_max_gap_ratio();
     prm.center_width_m = config.get_reflect_center_width_m();
     prm.below_width_m = config.get_reflect_below_width_m();
     prm.below_count = config.get_reflect_below_count();

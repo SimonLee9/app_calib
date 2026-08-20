@@ -113,6 +113,16 @@ std::vector<PanelHit> detect(const RAW_PT_XYZR& scan, const Params& prm)
         return std::abs(std::log(measured_m / expected_m)) <= std::log(prm.max_width_ratio);
     };
 
+    // 세트 조각 사이 빈 간격 전용 — 폭보다 타이트한 허용비 (Params::max_gap_ratio 주석 참조)
+    auto gap_matches = [&](double measured_m, double expected_m) -> bool
+    {
+        if(measured_m <= 0.0 || expected_m <= 0.0)
+        {
+            return false;
+        }
+        return std::abs(std::log(measured_m / expected_m)) <= std::log(prm.max_gap_ratio);
+    };
+
     // 그룹(g)이 "조각 개수 count, 조각 폭 piece_width_m, 조각 사이 빈 간격 gap_m" 패턴에
     // 맞는지 검사. ABOVE/BELOW/FAR_BELOW가 모두 이 형태.
     // 폭은 개별 조각이 아니라 "조각 평균"으로 검사 — 개별 조각 폭은 점 2~3개 차이로 크게
@@ -140,7 +150,7 @@ std::vector<PanelHit> detect(const RAW_PT_XYZR& scan, const Params& prm)
         {
             double centroid_gap = (valid[g[i]].centroid - valid[g[i-1]].centroid).norm();
             double edge_gap = centroid_gap - (valid[g[i]].width_m + valid[g[i-1]].width_m) * 0.5;
-            if(edge_gap <= 0.0 || !width_matches(edge_gap, gap_m))
+            if(edge_gap <= 0.0 || !gap_matches(edge_gap, gap_m))
             {
                 return false;
             }

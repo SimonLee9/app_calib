@@ -37,7 +37,12 @@ namespace reflect_panel
         // 0.05는 일반 장애물 클러스터링용이라 이 지그의 좁은 간격엔 안 맞음.
         double cluster_gap_m = 0.025;
         int    min_points = 3;              // 최소 클러스터 크기 (10mm 패치는 5m에서 점이 적음 — 실기 조정 필요할 수 있음)
-        double max_width_ratio = 1.6;       // 최근접 기대폭/간격과 이 비율 이내여야 인정, 벗어나면 UNKNOWN
+        double max_width_ratio = 1.6;       // 최근접 기대폭과 이 비율 이내여야 인정, 벗어나면 UNKNOWN
+        // 세트 조각 사이 "빈 간격" 검사 허용비 — 폭보다 훨씬 타이트하게(08-20). ABOVE 간격
+        // 40mm와 BELOW 간격 80mm가 정확히 2배 관계라, 폭 허용비(2.0)를 그대로 쓰면 ABOVE에서
+        // 조각 하나 죽은 것(간격 40 유지)이 BELOW 검사(40~160mm)를 경계 통과해 위아래가
+        // 널뜀. 간격은 중심 기반이라 측정이 정확(±10mm)해 1.4로 조여도 진짜 세트는 통과.
+        double max_gap_ratio = 1.4;
 
         // CENTER: 단일 고정 조각, 폭 매칭만으로 판정
         double center_width_m = 0.200;

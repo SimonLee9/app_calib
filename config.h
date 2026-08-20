@@ -72,6 +72,7 @@ public:
     double get_reflect_cluster_gap_m();
     int    get_reflect_min_points();
     double get_reflect_max_width_ratio();
+    double get_reflect_max_gap_ratio();
     double get_reflect_center_width_m();
     double get_reflect_below_width_m();
     int    get_reflect_below_count();
@@ -180,6 +181,7 @@ private:
     double REFLECT_CLUSTER_GAP_M = 0.025; // ABOVE 조각 간격(40mm)보다 작아야 함, 08-19
     int    REFLECT_MIN_POINTS = 3;
     double REFLECT_MAX_WIDTH_RATIO = 1.6;
+    double REFLECT_MAX_GAP_RATIO = 1.4; // 세트 조각 빈 간격 허용비 (폭보다 타이트, 08-20)
     double REFLECT_CENTER_WIDTH_M = 0.200;
     // ABOVE/BELOW: 조각 폭이 둘 다 같아(60mm) 개수+조각 간격으로 구분 (08-19 재정의)
     double REFLECT_BELOW_WIDTH_M = 0.020;
