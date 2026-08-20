@@ -1860,45 +1860,52 @@ void MainWindow::reflect_panel_check()
         return;
     }
 
-    // FAR_ABOVE/FAR_BELOW 모호성 해소 (4.5m 실증, 08-20): 원거리에서 FAR_BELOW의 20mm
-    // 2조각이 병합/소실되면 단일 ~40mm로 보여 FAR_ABOVE로 오인 → 같은 프레임엔
-    // FAR_BELOW, 다음 프레임엔 FAR_ABOVE로 널뜀. 병합은 한 방향으로만 일어나므로
-    // (진짜 40mm 단일은 2x20mm 세트로 못 쪼개짐 — 조각당 min_points 미달로 소멸)
-    // 같은 bearing(±5도)에서 최근 3s 내 FAR_BELOW로 확인된 타깃은 FAR_BELOW 유지.
+    // 다조각 존 sticky (4.5m 실증, 08-20): 다조각 세트(ABOVE/BELOW/FAR_BELOW)의 조각들이
+    // 빔 스팟 폭 확장/점 소실로 병합되면 단일 조각으로 보여 CENTER(가짜 level!)나
+    // FAR_ABOVE로 오인됨. 병합은 흔하지만 그 역(진짜 단일판이 규격 폭+간격의 세트로
+    // 쪼개짐)은 사실상 불가능 → 같은 bearing(±5도)에서 최근 3s 내 다조각으로 확인된
+    // 존이 있으면, 단일조각 판정(CENTER/FAR_ABOVE/UNKNOWN)을 그 존으로 유지.
     {
-        const double STICKY_S = 3.0;
+        // 창을 너무 길게 잡으면 진짜 존 전환(라이다를 실제로 기울일 때)이 그만큼 늦게
+        // 보이므로 2s로 제한 — 병합/소실 노이즈는 프레임 단위(50ms)라 충분히 덮고도 남음.
+        const double STICKY_S = 2.0;
         const double STICKY_BEARING_DEG = 5.0;
-        recent_far_below.erase(
-            std::remove_if(recent_far_below.begin(), recent_far_below.end(),
-                           [&](const std::pair<double,double>& e){ return now_t - e.second > STICKY_S; }),
-            recent_far_below.end());
+        recent_multi.erase(
+            std::remove_if(recent_multi.begin(), recent_multi.end(),
+                           [&](const RecentMulti& e){ return now_t - e.t > STICKY_S; }),
+            recent_multi.end());
+
+        auto is_multi_zone = [](reflect_panel::Zone z)
+        {
+            return z == reflect_panel::Zone::ABOVE || z == reflect_panel::Zone::BELOW
+                || z == reflect_panel::Zone::FAR_BELOW;
+        };
 
         for(auto& h : hits)
         {
-            if(h.zone == reflect_panel::Zone::FAR_BELOW)
+            RecentMulti* entry = nullptr;
+            for(auto& e : recent_multi)
             {
-                bool found = false;
-                for(auto& e : recent_far_below)
+                if(std::abs(e.bearing_deg - h.bearing_deg) <= STICKY_BEARING_DEG)
                 {
-                    if(std::abs(e.first - h.bearing_deg) <= STICKY_BEARING_DEG)
-                    {
-                        e = {h.bearing_deg, now_t};
-                        found = true;
-                        break;
-                    }
+                    entry = &e;
+                    break;
                 }
-                if(!found) recent_far_below.push_back({h.bearing_deg, now_t});
             }
-            else if(h.zone == reflect_panel::Zone::FAR_ABOVE)
+
+            if(h.piece_count >= 2 && is_multi_zone(h.zone)
+               && (entry == nullptr || h.piece_count >= entry->piece_count))
             {
-                for(const auto& e : recent_far_below)
-                {
-                    if(std::abs(e.first - h.bearing_deg) <= STICKY_BEARING_DEG)
-                    {
-                        h.zone = reflect_panel::Zone::FAR_BELOW; // 병합된 FAR_BELOW로 판정 유지
-                        break;
-                    }
-                }
+                // 같거나 더 많은 조각으로 관측 — 가장 잘 분해된 상태가 가장 신뢰할 수 있는 판정
+                if(entry) *entry = {h.bearing_deg, h.zone, h.piece_count, now_t};
+                else recent_multi.push_back({h.bearing_deg, h.zone, h.piece_count, now_t});
+            }
+            else if(entry != nullptr && h.piece_count < entry->piece_count)
+            {
+                // 기억된 최대 조각수보다 적게 잡힘 = 병합/소실 의심 — 존 유지.
+                // 시각은 갱신하지 않음: 진짜 존 전환(빔이 다른 구간으로 이동)이면 완전
+                // 분해 관측이 더는 안 오므로 2s 후 기억이 만료되고 새 존이 정상 표시됨.
+                h.zone = entry->zone;
             }
         }
     }
