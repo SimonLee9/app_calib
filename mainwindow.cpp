@@ -1769,6 +1769,7 @@ static double zone_z_offset(reflect_panel::Zone z)
 // reflect_panel_check()가 매 프레임 그리는 원형 마커 이름 규칙. 프레임마다 개수가 달라지므로
 // 항상 이 상한까지 지우고 다시 그린다 (removeShape는 없는 id를 줘도 안전하게 무시함).
 static const int MAX_REFLECT_MARKERS = 32;
+static const int REFLECT_ARC_SEGS = 12; // 링크 간 각도 호의 분할 선분 수
 
 static void clear_reflect_markers(boost::shared_ptr<pcl::visualization::PCLVisualizer>& viewer)
 {
@@ -1779,6 +1780,10 @@ static void clear_reflect_markers(boost::shared_ptr<pcl::visualization::PCLVisua
         viewer->removeText3D("reflect_label_" + std::to_string(i));
         viewer->removeText3D("reflect_link_dist_" + std::to_string(i));
         viewer->removeText3D("reflect_link_angle_" + std::to_string(i));
+        for(int s = 0; s < REFLECT_ARC_SEGS; ++s)
+        {
+            viewer->removeShape("reflect_link_arc_" + std::to_string(i) + "_" + std::to_string(s));
+        }
     }
     viewer->removeShape("reflect_lidar_status");
     viewer->removeShape("reflect_pitch_arrow");
@@ -2157,6 +2162,26 @@ void MainWindow::reflect_panel_check()
             QString ang_text = QString("%1deg").arg(ang, 0, 'f', 1);
             viewer->addText3D(ang_text.toStdString(), ang_pos, 0.07, 0.85, 0.85, 0.85,
                               "reflect_link_angle_" + std::to_string(i));
+
+            // 어느 두 직선 사이의 각도인지 시각적으로 잇는 호 — 두 링크 방향을 구면 보간
+            // (slerp)해 반경 0.65m(각도 텍스트 바로 안쪽)에 선분들로 그림 (사용자 요청, 08-20)
+            const double ARC_R = 0.65;
+            const Eigen::Vector3d& u = link_dirs[i-1].second;
+            const Eigen::Vector3d& v = link_dirs[i].second;
+            double omega = std::acos(std::clamp(u.dot(v), -1.0, 1.0));
+            if(omega < 1e-6) continue;
+            Eigen::Vector3d prev_pt = lidar_origin_world + u * ARC_R;
+            for(int s = 1; s <= REFLECT_ARC_SEGS; ++s)
+            {
+                double t = (double)s / REFLECT_ARC_SEGS;
+                Eigen::Vector3d dir = (std::sin((1.0 - t) * omega) * u + std::sin(t * omega) * v) / std::sin(omega);
+                Eigen::Vector3d cur_pt = lidar_origin_world + dir * ARC_R;
+                viewer->addLine(pcl::PointXYZ((float)prev_pt.x(), (float)prev_pt.y(), (float)prev_pt.z()),
+                                pcl::PointXYZ((float)cur_pt.x(), (float)cur_pt.y(), (float)cur_pt.z()),
+                                0.85, 0.85, 0.85,
+                                "reflect_link_arc_" + std::to_string(i) + "_" + std::to_string(s - 1));
+                prev_pt = cur_pt;
+            }
         }
     }
 
