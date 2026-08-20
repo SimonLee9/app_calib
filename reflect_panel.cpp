@@ -195,18 +195,34 @@ std::vector<PanelHit> detect(const RAW_PT_XYZR& scan, const Params& prm)
         // 2개 이상 — group_gap_m 이내로 서로 붙어 있으므로 몇 개가 잡히든 항상 하나의
         // 물리적 플레이트로 간주해 하나의 hit으로 합친다(사용자 확인, 08-19: "포인트들이
         // 가까이 있으면 하나의 플레이트로 봐야 한다" — 개수가 안 맞는다고 조각조각 쪼개서
-        // 따로 표시하면 안 됨). ABOVE(3장/40mm 간격)·BELOW(2장/80mm 간격)·FAR_BELOW(2장,
-        // 20mm 폭) 순으로 개수+조각폭+간격이 맞는 패턴을 확정, 어느 것도 안 맞으면 UNKNOWN이지만
-        // 그래도 마커는 하나로만 그린다. BELOW/FAR_BELOW는 둘 다 조각 2장이라 폭(60mm vs 20mm)이
-        // 유일한 구분 기준.
+        // 따로 표시하면 안 됨). BELOW(60mm x2)와 FAR_BELOW(20mm x2)는 둘 다 조각 2장이라
+        // 실측 평균폭 ~30mm가 허용율 2.0에서 두 창에 동시에 걸릴 수 있음(4.5m 실증, 08-20)
+        // → 고정 순서가 아니라 로그공간에서 더 가까운 기대폭의 존을 선택.
+        double avg_w = 0.0;
+        for(size_t idx : g) avg_w += valid[idx].width_m;
+        avg_w /= (double)g.size();
+
         Zone zone = Zone::UNKNOWN;
-        if(group_matches(g, prm.above_count, prm.above_width_m, prm.above_gap_m)) zone = Zone::ABOVE;
-        else if(group_matches(g, prm.below_count, prm.below_width_m, prm.below_gap_m)) zone = Zone::BELOW;
-        else if((int)g.size() == prm.far_below_count)
+        if(group_matches(g, prm.above_count, prm.above_width_m, prm.above_gap_m))
         {
-            double sum_w = 0.0;
-            for(size_t idx : g) sum_w += valid[idx].width_m;
-            if(width_matches(sum_w / (double)g.size(), prm.far_below_width_m)) zone = Zone::FAR_BELOW;
+            zone = Zone::ABOVE;
+        }
+        else
+        {
+            double best_dist = std::numeric_limits<double>::infinity();
+            if(group_matches(g, prm.below_count, prm.below_width_m, prm.below_gap_m))
+            {
+                best_dist = std::abs(std::log(avg_w / prm.below_width_m));
+                zone = Zone::BELOW;
+            }
+            if((int)g.size() == prm.far_below_count && width_matches(avg_w, prm.far_below_width_m))
+            {
+                double d = std::abs(std::log(avg_w / prm.far_below_width_m));
+                if(d < best_dist)
+                {
+                    zone = Zone::FAR_BELOW;
+                }
+            }
         }
 
         PanelHit hit;

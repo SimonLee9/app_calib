@@ -275,6 +275,13 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="ckb_tilt_plane">
+            <property name="text">
+             <string>tilt_plane</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QPushButton" name="bt_find_reflector">
             <property name="text">
              <string>find_reflector</string>

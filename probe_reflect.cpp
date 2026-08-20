@@ -27,10 +27,11 @@ int main(int argc, char** argv)
     std::string lidar_ip = argc > 1 ? argv[1] : "192.168.2.10";
     std::string host_ip  = argc > 2 ? argv[2] : "192.168.2.2";
     int max_scans = argc > 3 ? std::atoi(argv[3]) : 0; // 0 = Ctrl-C까지 무한
+    int r_min = argc > 4 ? std::atoi(argv[4]) : 230;   // hi 히트 목록 문턱 (기본 0.90*255)
 
     std::signal(SIGINT, on_sigint);
 
-    printf("[PROBE] lidar_ip=%s host_ip=%s max_scans=%d\n", lidar_ip.c_str(), host_ip.c_str(), max_scans);
+    printf("[PROBE] lidar_ip=%s host_ip=%s max_scans=%d r_min=%d\n", lidar_ip.c_str(), host_ip.c_str(), max_scans, r_min);
 
     sick::types::ip_address_t sensor_ip = boost::asio::ip::address_v4::from_string(lidar_ip);
     sick::types::port_t tcp_port{2122};
@@ -107,10 +108,10 @@ int main(int argc, char** argv)
             max_r = std::max(max_r, r);
             sum_r += r;
 
-            if(r >= 230) // 0.90*255 문턱 이상 (게이트 후보값과 동일 규약)
+            if(r >= r_min)
             {
                 n_hi++;
-                if(hi_hits.size() < 20)
+                if(hi_hits.size() < 40)
                 {
                     hi_hits.push_back({p.getAngle(), (double)p.getDistance() * 1.0e-3, (int)r, is_reflect});
                 }

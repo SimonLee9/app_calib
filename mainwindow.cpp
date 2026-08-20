@@ -1782,6 +1782,7 @@ static void clear_reflect_markers(boost::shared_ptr<pcl::visualization::PCLVisua
     viewer->removeShape("reflect_lidar_status");
     viewer->removeShape("reflect_pitch_arrow");
     viewer->removeShape("reflect_roll_arrow");
+    viewer->removeShape("reflect_tilt_plane");
 }
 
 // 반사테이프 패널 기반 라이다 roll/pitch 레벨링 (reflect_panel.h 참조).
@@ -1857,6 +1858,49 @@ void MainWindow::reflect_panel_check()
         if(viewer->contains(reflect_cloud_name)) viewer->removePointCloud(reflect_cloud_name);
         clear_reflect_markers(viewer);
         return;
+    }
+
+    // FAR_ABOVE/FAR_BELOW 모호성 해소 (4.5m 실증, 08-20): 원거리에서 FAR_BELOW의 20mm
+    // 2조각이 병합/소실되면 단일 ~40mm로 보여 FAR_ABOVE로 오인 → 같은 프레임엔
+    // FAR_BELOW, 다음 프레임엔 FAR_ABOVE로 널뜀. 병합은 한 방향으로만 일어나므로
+    // (진짜 40mm 단일은 2x20mm 세트로 못 쪼개짐 — 조각당 min_points 미달로 소멸)
+    // 같은 bearing(±5도)에서 최근 3s 내 FAR_BELOW로 확인된 타깃은 FAR_BELOW 유지.
+    {
+        const double STICKY_S = 3.0;
+        const double STICKY_BEARING_DEG = 5.0;
+        recent_far_below.erase(
+            std::remove_if(recent_far_below.begin(), recent_far_below.end(),
+                           [&](const std::pair<double,double>& e){ return now_t - e.second > STICKY_S; }),
+            recent_far_below.end());
+
+        for(auto& h : hits)
+        {
+            if(h.zone == reflect_panel::Zone::FAR_BELOW)
+            {
+                bool found = false;
+                for(auto& e : recent_far_below)
+                {
+                    if(std::abs(e.first - h.bearing_deg) <= STICKY_BEARING_DEG)
+                    {
+                        e = {h.bearing_deg, now_t};
+                        found = true;
+                        break;
+                    }
+                }
+                if(!found) recent_far_below.push_back({h.bearing_deg, now_t});
+            }
+            else if(h.zone == reflect_panel::Zone::FAR_ABOVE)
+            {
+                for(const auto& e : recent_far_below)
+                {
+                    if(std::abs(e.first - h.bearing_deg) <= STICKY_BEARING_DEG)
+                    {
+                        h.zone = reflect_panel::Zone::FAR_BELOW; // 병합된 FAR_BELOW로 판정 유지
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     // 읽기 편하도록 CENTER(정상)를 제일 먼저 — 그 다음 약한 틀어짐(ABOVE/BELOW), 심한 틀어짐
@@ -1981,6 +2025,7 @@ void MainWindow::reflect_panel_check()
     bool draw_marker = ui->ckb_reflect_marker->isChecked();
     bool draw_link = ui->ckb_reflect_link->isChecked();
     Eigen::Vector3d lidar_origin_world = cur_tf.block(0,3,3,1);
+    std::vector<Eigen::Vector3d> tilt_pts; // 틸트 신호 존 마커 위치 — tilt_plane용
     int marker_idx = 0;
     for(const auto& h : hits)
     {
@@ -2001,6 +2046,11 @@ void MainWindow::reflect_panel_check()
         int r, g, b;
         zone_color(h.zone, r, g, b);
         pcl::PointXYZ center((float)centroid_world.x(), (float)centroid_world.y(), (float)centroid_world.z());
+
+        if(h.zone != reflect_panel::Zone::REFERENCE && h.zone != reflect_panel::Zone::UNKNOWN)
+        {
+            tilt_pts.push_back(centroid_world); // 존 상대높이가 적용된 위치 — tilt_plane 정점
+        }
 
         // 마커 구/라벨이 실제 흰 반사점을 가려서 안 보이는 문제 — 체크박스로 껐다 켤 수 있게
         // (사용자 확인, 08-19). 연결선(reflect_link)은 점을 가리지 않으니 별도 토글 유지.
@@ -2169,6 +2219,37 @@ void MainWindow::reflect_panel_check()
         bool roll_has_data = left_has && right_has;
         double roll_diff = roll_has_data ? (left_dz - right_dz) : 0.0;
         draw_guide_arrow("reflect_roll_arrow", roll_base, 1, roll_has_data, roll_diff, 0.9, 0.0, 0.9);
+    }
+
+    // 기울기 평면(사용자 요청, 08-20): 라이다 원점 + 틸트 신호 마커(존 상대높이 적용) 2개
+    // 이상이면 3점 이상이 확보돼 평면을 그릴 수 있다 — 어느 방향으로 기울었는지 면으로 표현.
+    // 색은 종합 상태(worst_zone)와 동일: 전부 CENTER면 초록으로 수평면이 됨.
+    if(ui->ckb_tilt_plane->isChecked() && tilt_pts.size() >= 2)
+    {
+        std::vector<Eigen::Vector3d> verts = tilt_pts;
+        verts.push_back(lidar_origin_world);
+
+        // 폴리곤 정점을 XY 중심 기준 각도순으로 정렬 (자기교차 방지)
+        Eigen::Vector3d c = Eigen::Vector3d::Zero();
+        for(const auto& v : verts) c += v;
+        c /= (double)verts.size();
+        std::sort(verts.begin(), verts.end(), [&](const Eigen::Vector3d& a, const Eigen::Vector3d& b)
+        {
+            return std::atan2(a.y() - c.y(), a.x() - c.x()) < std::atan2(b.y() - c.y(), b.x() - c.x());
+        });
+
+        pcl::PointCloud<pcl::PointXYZ>::Ptr poly(new pcl::PointCloud<pcl::PointXYZ>);
+        for(const auto& v : verts)
+        {
+            poly->emplace_back((float)v.x(), (float)v.y(), (float)v.z());
+        }
+
+        int r, g, b;
+        zone_color(worst_zone, r, g, b);
+        viewer->addPolygon<pcl::PointXYZ>(poly, r / 255.0, g / 255.0, b / 255.0, "reflect_tilt_plane");
+        viewer->setShapeRenderingProperties(pcl::visualization::PCL_VISUALIZER_REPRESENTATION,
+            pcl::visualization::PCL_VISUALIZER_REPRESENTATION_SURFACE, "reflect_tilt_plane");
+        viewer->setShapeRenderingProperties(pcl::visualization::PCL_VISUALIZER_OPACITY, 0.35, "reflect_tilt_plane");
     }
 
     // 임계값 튜닝용 프레임별 측정 기록 — debug_info 체크 시에만. 폭/간격이 프레임마다 얼마나

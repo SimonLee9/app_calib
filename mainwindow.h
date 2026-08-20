@@ -111,6 +111,12 @@ private:
     double last_beep_t = 0.0;
     int last_beep_severity = -1;
 
+    // FAR_ABOVE/FAR_BELOW 모호성 해소: 원거리에서 FAR_BELOW(20mm x2)의 두 조각이 병합/
+    // 소실되면 단일 ~40mm로 보여 FAR_ABOVE와 폭이 겹침(4.5m 실증, 08-20). 병합은 한
+    // 방향으로만 일어나므로(진짜 40mm 단일은 2x20mm 세트로 쪼개질 수 없음 — 쪼개지면
+    // 조각당 min_points 미만) 같은 bearing에서 최근 FAR_BELOW로 확인됐으면 유지.
+    std::vector<std::pair<double, double>> recent_far_below; // (bearing_deg, time)
+
     // 스테이션(정면/좌/우)별 존 히스테리시스: 히트가 한두 프레임 사라져도 0.6s 유지해
     // pitch/roll 화살표가 검출 노이즈에 깜빡이지 않게 (08-19)
     reflect_panel::Zone held_front_zone = reflect_panel::Zone::UNKNOWN;
